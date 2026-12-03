@@ -7,7 +7,7 @@ Scope confirmed for recording one expense. Deletion is a follow-up. API proofs r
 
 ## Checks
 
-API proofs use the existing Jest command, the real NestJS HTTP app, and a disposable PostgreSQL database. Simulated model responses keep the financial workflow tests repeatable. Provider contract tests use controlled local endpoints and assert outbound requests. Dashboard scenarios are manual browser checks against seeded data because the frontend has no test runner.
+API proofs use Vitest, the real NestJS HTTP app, and a disposable PostgreSQL database. Simulated model responses keep the financial workflow tests repeatable. Provider contract tests use controlled local endpoints and assert outbound requests. Dashboard proofs listed below use browser checks against seeded data.
 
 ### S1. Record an expense
 
@@ -24,10 +24,10 @@ Proof: Dashboard scenario #C3. Exercise the condition in this check and inspect 
 Proof: Dashboard scenario #C4. Exercise the condition in this check and inspect its visible result or the retried request.
 
 **C5** - Preparing a create proposal leaves the transaction count and balance unchanged (AC 5).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat prepare leaves financial records unchanged$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat prepare leaves financial records unchanged$"`
 
 **C6** - Confirming a create proposal returns 200 and writes one OUTCOME expense with the proposed description, amount, date, account, and category (AC 6).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm creates one proposed expense$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm creates one proposed expense$"`
 
 **C7** - After successful creation, the visible current-month list and account balance reflect the committed mutation (AC 7).
 Proof: Dashboard scenario #C7. Exercise the condition in this check and inspect its visible result or the retried request.
@@ -41,7 +41,7 @@ Proof: Dashboard scenario #C9. Exercise the condition in this check and inspect 
 ### S2. Cancel or replace a preview
 
 **C14** - A changed or removed account or category yields 409 when the saved preview is confirmed, with no mutation from that proposal (AC 14).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rejects stale previews$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rejects stale previews$"`
 
 **C15** - Cancel dismisses the card and clears its local draft (AC 10).
 Proof: Dashboard scenario #C15. Exercise the condition in this check and inspect its visible result or the retried request.
@@ -49,55 +49,55 @@ Proof: Dashboard scenario #C15. Exercise the condition in this check and inspect
 ### S3. Recover and preserve account boundaries
 
 **C16** - Both chat routes return 401 to requests without a valid user session (AC 16).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat chat requires authentication$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat chat requires authentication$"`
 
 **C17** - After a 401 response, the dashboard follows the existing sign-in flow (AC 16).
 Proof: Dashboard scenario #C17. Exercise the condition in this check and inspect its visible result or the retried request.
 
 **C18** - Confirming a valid proposal ID belonging to another user returns 404 and leaves transactions unchanged (AC 17).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm hides foreign proposals$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm hides foreign proposals$"`
 
 **C19** - Matching accounts and categories seeded for a second user are excluded from clarification and selection results (AC 18).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat chat only resolves records owned by the signed in user$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat chat only resolves records owned by the signed in user$"`
 
 **C20** - Two concurrent confirmations and a later retry of one proposal return the same outcome and apply exactly one mutation for a create proposal (AC 19).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm commits once and replays the receipt$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm commits once and replays the receipt$"`
 
 **C21** - A retained, unconfirmed expired proposal returns 409 and leaves transactions unchanged (AC 20).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rejects expired proposals$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rejects expired proposals$"`
 
 **C22** - After the configured interpretation limit is consumed, the next request from that user returns 429 (AC 21).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages applies a per user limit$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages applies a per user limit$"`
 
 **C23** - A rate-limit error offers a later retry in the dashboard (AC 21).
 Proof: Dashboard scenario #C23. Exercise the condition in this check and inspect its visible result or the retried request.
 
 **C24** - A forced failure between the financial write and receipt storage returns 500 and rolls back both changes (AC 22).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rolls back mutation and receipt$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rolls back mutation and receipt$"`
 
 **C25** - After a server error or lost confirmation response the retry uses the same proposal ID (AC 23).
 Proof: Dashboard scenario #C25. Exercise the condition in this check and inspect its visible result or the retried request.
 
 **C26** - Local inference calls the configured local endpoint without hosted credentials (AC 24).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages routes local inference to its configured endpoint$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages routes local inference to its configured endpoint$"`
 
 **C27** - Changing the configured adapter keeps the same successful message and confirmation response contracts (AC 25).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat chat contract is shared across provider adapters$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat chat contract is shared across provider adapters$"`
 
 **C28** - An unreachable local endpoint returns 503 with zero hosted-provider calls (AC 26).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages does not fall back to hosted inference$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages does not fall back to hosted inference$"`
 
 **C29** - Missing message data returns 400 at POST /transaction-chat/messages (Surface).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages rejects an invalid payload$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat messages rejects an invalid payload$"`
 
 **C30** - A malformed proposal ID returns 400 at POST /transaction-chat/proposals/:proposalId/confirm (Surface).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rejects a malformed proposal id$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm rejects a malformed proposal id$"`
 
 **C31** - An unrecognized, well-formed proposal ID returns 404 (Surface).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm returns not found for an unknown proposal$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat confirm returns not found for an unknown proposal$"`
 
 **C32** - The configured cleanup removes an expired pending proposal and a receipt past retention, while preserving a current pending proposal and a recent receipt (Assumptions).
-Proof: `npm --prefix api test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat proposal cleanup retains only current records$"`
+Proof: `npm --prefix api test -- src/modules/transaction-chat/expense-chat.spec.ts -t "^Expense chat proposal cleanup retains only current records$"`
 
 ## Coverage
 

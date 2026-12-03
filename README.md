@@ -52,14 +52,14 @@ Select a model that supports structured output in `api/.env`.
 
 Apply the Prisma migrations to your development database before starting the API. A local Ollama outage returns a retryable error and keeps the request local. With the Gemini adapter, the API sends the relevant message text to Gemini for interpretation. PostgreSQL remains responsible for the confirmed expense.
 
-### Expense chat API tests
+## API tests
 
-Set `TEST_DATABASE_URL` to a disposable PostgreSQL database URL with `?schema=expense_chat_test`. The test suite creates users and installs a temporary database constraint to verify rollback.
+Set `TEST_DATABASE_URL` to a disposable PostgreSQL database URL with `?schema=expense_chat_test`. The Vitest integration suites use the real NestJS application and PostgreSQL. They create isolated test users and remove their data after each test. The expense chat suite also installs a temporary database constraint to verify rollback.
 
 ```bash
 cd api
 DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
-npm test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts
+npm test
 ```
 
 ## Frontend tests
@@ -71,7 +71,7 @@ npm --prefix frontend test
 npm --prefix frontend run test:watch
 ```
 
-Vitest and React Testing Library exercise the actual router, dashboard, and HTTP client in jsdom. Tests simulate API responses at the HTTP boundary, so they run without NestJS, PostgreSQL, or a model. The suite covers expense chat, protected routes, transaction filtering, manual deletion, and amount conversion. The API suite uses Jest separately.
+Vitest and React Testing Library exercise the actual router, dashboard, and HTTP client in jsdom. Tests simulate API responses at the HTTP boundary, so they run without NestJS, PostgreSQL, or a model. The suite covers expense chat, protected routes, transaction filtering, manual deletion, and amount conversion. The API has its own Vitest configuration and runs against PostgreSQL.
 
 ## Prerequisites
 

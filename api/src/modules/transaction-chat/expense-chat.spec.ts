@@ -1,11 +1,10 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
-import * as request from 'supertest';
-import { AppModule } from 'src/app.module';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from 'src/shared/database/prisma.service';
-import { ExpenseIntentExtractor } from './expense-intent';
+import { createIntegrationApp } from '../../../test/create-integration-app';
 import { configuredExpenseExtractor } from './expense-model.provider';
 import { TransactionChatService } from './transaction-chat.service';
 
@@ -29,8 +28,8 @@ describe('Expense chat', () => {
   let otherId: string;
   let token: string;
   let otherToken: string;
-  const extract = jest.fn();
-  let originalEnvironment: NodeJS.ProcessEnv;
+  const extract = vi.fn();
+  let close: () => Promise<void>;
 
   function prepare(input = example) {
     return request(app.getHttpServer()).post(messages).set('Authorization', token).send(input);
@@ -51,19 +50,7 @@ describe('Expense chat', () => {
   }
 
   beforeAll(async () => {
-    const databaseUrl = process.env.TEST_DATABASE_URL;
-    if (!databaseUrl || new URL(databaseUrl).searchParams.get('schema') !== 'expense_chat_test') {
-      throw new Error('Set TEST_DATABASE_URL to a disposable PostgreSQL database using schema expense_chat_test.');
-    }
-    originalEnvironment = process.env;
-    process.env = { ...process.env, DATABASE_URL: databaseUrl };
-    const module = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(ExpenseIntentExtractor).useValue({ extract })
-      .compile();
-    app = module.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe());
-    await app.init();
-    prisma = app.get(PrismaService);
+    ({ app, prisma, close } = await createIntegrationApp({ extract }));
   });
 
   beforeEach(async () => {
@@ -88,18 +75,14 @@ describe('Expense chat', () => {
   });
 
   afterEach(async () => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     if (prisma && userId) {
       await prisma.user.deleteMany({ where: { id: { in: [userId, otherId] } } });
     }
   });
 
   afterAll(async () => {
-    await app?.close();
-    await prisma?.$disconnect();
-    if (originalEnvironment) {
-      process.env = originalEnvironment;
-    }
+    await close?.();
   });
 
   it('prepare leaves financial records unchanged', async () => {
@@ -238,7 +221,7 @@ describe('Expense chat', () => {
   }
 
   it('messages routes local inference to its configured endpoint', async () => {
-    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(Response.json({ message: { content: JSON.stringify(intent) } }));
+    const fetchMock = vi.spyOn(global, 'fetch').mockResolvedValue(Response.json({ message: { content: JSON.stringify(intent) } }));
     provider('ollama', 'http://127.0.0.1:51434');
     await prepare().expect(200);
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['http://127.0.0.1:51434/api/chat']);
@@ -248,7 +231,7 @@ describe('Expense chat', () => {
   it('chat contract is shared across provider adapters', async () => {
     const missingAmount = { ...intent, amountCents: null };
     const unsupported = { ...intent, kind: 'unsupported' };
-    const fetchMock = jest.spyOn(global, 'fetch')
+    const fetchMock = vi.spyOn(global, 'fetch')
       .mockImplementation(async (url, options) => {
         const body = JSON.parse(String(options.body));
         const local = String(url).includes('127.0.0.1');
@@ -292,7 +275,7 @@ describe('Expense chat', () => {
   });
 
   it('messages does not fall back to hosted inference', async () => {
-    const fetchMock = jest.spyOn(global, 'fetch')
+    const fetchMock = vi.spyOn(global, 'fetch')
       .mockRejectedValueOnce(new Error('ECONNREFUSED'))
       .mockRejectedValueOnce(new DOMException('Timed out', 'TimeoutError'));
     provider('ollama');
@@ -329,16 +312,16 @@ describe('Expense chat', () => {
 
     const service = app.get(TransactionChatService);
     service.onModuleDestroy();
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     try {
-      const cleanup = jest.spyOn(service, 'removeExpired');
+      const cleanup = vi.spyOn(service, 'removeExpired');
       service.onModuleInit();
-      await jest.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(cleanup).toHaveBeenCalledTimes(1);
       await cleanup.mock.results[0].value;
     } finally {
       service.onModuleDestroy();
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
     const retained = await prisma.expenseChatProposal.findMany({ where: { userId }, select: { id: true } });
     expect(retained.map(proposal => proposal.id).sort()).toEqual([current, currentReceipt].sort());
