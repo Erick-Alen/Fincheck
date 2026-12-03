@@ -179,14 +179,14 @@ export function ExpenseChat() {
                 setError('');
                 setEntries(previous => [...previous, { speaker: 'assistant', text: 'Registro cancelado.' }]);
               }}>Cancelar</Button>
-              <Button type='button' isPending={pending === 'confirm'} onClick={() => void confirm()}>Confirmar</Button>
+              <Button type='button' aria-label='Confirmar' isPending={pending === 'confirm'} onClick={() => void confirm()}>Confirmar</Button>
             </div>
           ) : (
             <form onSubmit={submit} className='flex gap-2'>
               <input aria-label='Descreva a despesa' placeholder='Descreva a despesa' value={message} maxLength={1000}
                 disabled={!!pending} onChange={event => setMessage(event.target.value)}
                 className='min-w-0 flex-1 rounded-2xl border border-gray-300 px-3 text-sm focus:border-teal-700 focus:outline-none' />
-              <Button type='submit' isPending={pending === 'message'} disabled={!message.trim() || !!pending} className='px-4'>Enviar</Button>
+              <Button type='submit' aria-label='Enviar' isPending={pending === 'message'} disabled={!message.trim() || !!pending} className='px-4'>Enviar</Button>
             </form>
           )}
         </Dialog.Content>

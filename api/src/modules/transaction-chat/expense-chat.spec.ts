@@ -228,10 +228,10 @@ describe('Expense chat', () => {
     await confirm(id).expect(200);
   });
 
-  function provider(kind: 'gemini' | 'ollama') {
+  function provider(kind: 'gemini' | 'ollama', localUrl = 'http://127.0.0.1:11434') {
     process.env.EXPENSE_CHAT_LLM_PROVIDER = kind;
     process.env.EXPENSE_CHAT_LLM_MODEL = 'test-model';
-    process.env.EXPENSE_CHAT_OLLAMA_URL = 'http://127.0.0.1:11434';
+    process.env.EXPENSE_CHAT_OLLAMA_URL = localUrl;
     process.env.EXPENSE_CHAT_GEMINI_API_KEY = 'test-key';
     const adapter = configuredExpenseExtractor();
     extract.mockImplementation(input => adapter.extract(input));
@@ -239,9 +239,9 @@ describe('Expense chat', () => {
 
   it('messages routes local inference to its configured endpoint', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(Response.json({ message: { content: JSON.stringify(intent) } }));
-    provider('ollama');
+    provider('ollama', 'http://127.0.0.1:51434');
     await prepare().expect(200);
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['http://127.0.0.1:11434/api/chat']);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(['http://127.0.0.1:51434/api/chat']);
     expect(new Headers(fetchMock.mock.calls[0][1].headers).has('x-goog-api-key')).toBe(false);
   });
 
@@ -255,10 +255,18 @@ describe('Expense chat', () => {
     provider('gemini');
     const hosted = await prepare().expect(200);
     const hostedReceipt = await confirm(hosted.body.proposalId).expect(200);
-    expect(local.body.kind).toBe('proposal');
-    expect(hosted.body.kind).toBe('proposal');
-    expect(hosted.body.preview).toEqual(local.body.preview);
-    expect(hostedReceipt.body).toEqual({ action: localReceipt.body.action, transactionId: expect.any(String) });
+    const proposal = {
+      kind: 'proposal',
+      proposalId: expect.any(String),
+      preview: {
+        name: 'Almoço', amountCents: 4590, date: '2026-12-02', account: 'Carteira', category: 'Alimentação',
+      },
+    };
+    const receipt = { action: 'CREATE_EXPENSE', transactionId: expect.any(String) };
+    expect(local.body).toEqual(proposal);
+    expect(hosted.body).toEqual(proposal);
+    expect(localReceipt.body).toEqual(receipt);
+    expect(hostedReceipt.body).toEqual(receipt);
     expect(String(fetchMock.mock.calls[1][0])).toBe('https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent');
     expect(new Headers(fetchMock.mock.calls[1][1].headers).get('x-goog-api-key')).toBe('test-key');
   });
@@ -299,7 +307,19 @@ describe('Expense chat', () => {
     await prisma.expenseChatProposal.update({ where: { id: expired }, data: { expiresAt: new Date(0) } });
     await prisma.expenseChatProposal.update({ where: { id: oldReceipt }, data: { receiptExpiresAt: new Date(0) } });
 
-    await app.get(TransactionChatService).removeExpired(new Date());
+    const service = app.get(TransactionChatService);
+    service.onModuleDestroy();
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const cleanup = jest.spyOn(service, 'removeExpired');
+      service.onModuleInit();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(cleanup).toHaveBeenCalledTimes(1);
+      await cleanup.mock.results[0].value;
+    } finally {
+      service.onModuleDestroy();
+      jest.useRealTimers();
+    }
     const retained = await prisma.expenseChatProposal.findMany({ where: { userId }, select: { id: true } });
     expect(retained.map(proposal => proposal.id).sort()).toEqual([current, currentReceipt].sort());
   });
