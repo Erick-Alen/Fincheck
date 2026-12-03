@@ -62,6 +62,17 @@ DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
 npm test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts
 ```
 
+## Frontend tests
+
+From the repository root, run the frontend regression suite after installing its dependencies.
+
+```bash
+npm --prefix frontend test
+npm --prefix frontend run test:watch
+```
+
+Vitest and React Testing Library exercise the actual router, dashboard, and HTTP client in jsdom. Tests simulate API responses at the HTTP boundary, so they run without NestJS, PostgreSQL, or a model. The suite covers expense chat, protected routes, transaction filtering, manual deletion, and amount conversion. The API suite uses Jest separately.
+
 ## Prerequisites
 
 - Node.js 24 and npm (the demo used Node.js 24.11.0).
