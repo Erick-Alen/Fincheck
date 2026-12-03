@@ -246,29 +246,49 @@ describe('Expense chat', () => {
   });
 
   it('chat contract is shared across provider adapters', async () => {
+    const missingAmount = { ...intent, amountCents: null };
+    const unsupported = { ...intent, kind: 'unsupported' };
     const fetchMock = jest.spyOn(global, 'fetch')
-      .mockResolvedValueOnce(Response.json({ message: { content: JSON.stringify(intent) } }))
-      .mockResolvedValueOnce(Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(intent) }] } }] }));
-    provider('ollama');
-    const local = await prepare().expect(200);
-    const localReceipt = await confirm(local.body.proposalId).expect(200);
-    provider('gemini');
-    const hosted = await prepare().expect(200);
-    const hostedReceipt = await confirm(hosted.body.proposalId).expect(200);
-    const proposal = {
-      kind: 'proposal',
-      proposalId: expect.any(String),
-      preview: {
-        name: 'Almoço', amountCents: 4590, date: '2026-12-02', account: 'Carteira', category: 'Alimentação',
-      },
-    };
-    const receipt = { action: 'CREATE_EXPENSE', transactionId: expect.any(String) };
-    expect(local.body).toEqual(proposal);
-    expect(hosted.body).toEqual(proposal);
-    expect(localReceipt.body).toEqual(receipt);
-    expect(hostedReceipt.body).toEqual(receipt);
-    expect(String(fetchMock.mock.calls[1][0])).toBe('https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent');
-    expect(new Headers(fetchMock.mock.calls[1][1].headers).get('x-goog-api-key')).toBe('test-key');
+      .mockImplementation(async (url, options) => {
+        const body = JSON.parse(String(options.body));
+        const local = String(url).includes('127.0.0.1');
+        const message = local ? body.messages[1].content : body.contents[0].parts[0].text;
+        const output = message === 'Almoço' ? missingAmount : message === 'Edite a despesa' ? unsupported : intent;
+        const text = JSON.stringify(output);
+        return local
+          ? Response.json({ message: { content: text } })
+          : Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
+      });
+    for (const kind of ['ollama', 'gemini'] as const) {
+      provider(kind);
+      const proposal = await prepare().expect(200);
+      expect(proposal.body).toEqual({
+        kind: 'proposal',
+        proposalId: expect.any(String),
+        preview: {
+          name: 'Almoço', amountCents: 4590, date: '2026-12-02', account: 'Carteira', category: 'Alimentação',
+        },
+      });
+      const receipt = await confirm(proposal.body.proposalId).expect(200);
+      expect(receipt.body).toEqual({ action: 'CREATE_EXPENSE', transactionId: expect.any(String) });
+
+      const clarification = await prepare({ message: 'Almoço', timeZone }).expect(200);
+      expect(clarification.body).toEqual({
+        kind: 'clarification',
+        draft: { name: 'Almoço', dateText: '02/12/2026', accountName: 'Carteira', categoryName: 'Alimentação' },
+        field: 'amountCents',
+        message: 'Qual foi o valor em reais?',
+      });
+
+      const rejected = await prepare({ message: 'Edite a despesa', timeZone }).expect(200);
+      expect(rejected.body).toEqual({ kind: 'unsupported', message: 'Posso registrar uma despesa por vez.' });
+    }
+    const hostedCalls = fetchMock.mock.calls.slice(3);
+    expect(hostedCalls).toHaveLength(3);
+    for (const [url, options] of hostedCalls) {
+      expect(String(url)).toBe('https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent');
+      expect(new Headers(options.headers).get('x-goog-api-key')).toBe('test-key');
+    }
   });
 
   it('messages does not fall back to hosted inference', async () => {
