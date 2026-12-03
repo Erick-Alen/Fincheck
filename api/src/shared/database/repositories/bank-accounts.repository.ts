@@ -12,8 +12,8 @@ export class BankAccountsRepository {
   findMany<T extends Prisma.BankAccountFindManyArgs>(findManyDto: Prisma.SelectSubset<T, Prisma.BankAccountFindManyArgs>) {
     return this.prismaService.bankAccount.findMany(findManyDto)
   }
-  findFirst(findFirstDto: Prisma.BankAccountFindFirstArgs) {
-    return this.prismaService.bankAccount.findFirst(findFirstDto)
+  findFirst(findFirstDto: Prisma.BankAccountFindFirstArgs, database: Prisma.TransactionClient = this.prismaService) {
+    return database.bankAccount.findFirst(findFirstDto)
   }
   update(updateDto: Prisma.BankAccountUpdateArgs) {
     return this.prismaService.bankAccount.update(updateDto)

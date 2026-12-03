@@ -8,6 +8,7 @@ import { ValidateTransactionOwnershipService } from './validate-transaction-owne
 @Module({
   imports: [BankAccountsModule, CategoriesModule],
   controllers: [TransactionsController],
+  exports: [TransactionsService],
   providers: [TransactionsService, ValidateTransactionOwnershipService],
 })
 export class TransactionsModule {}

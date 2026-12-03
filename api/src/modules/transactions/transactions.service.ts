@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable } from '@nestjs/common';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
@@ -16,14 +17,14 @@ export class TransactionsService {
     private readonly validateCategoryOwnershipService: ValidateCategoryOwnershipService,
     private readonly validateTransactionOwnershipService: ValidateTransactionOwnershipService
   ) { }
-  async create(userId: string, createTransactionDto: CreateTransactionDto) {
+  async create(userId: string, createTransactionDto: CreateTransactionDto, database?: Prisma.TransactionClient) {
     const { bankAccountId, categoryId, name, value, type, date } = createTransactionDto
-    await this.validateEntitiesOwnership({ userId, bankAccountId, categoryId })
+    await this.validateEntitiesOwnership({ userId, bankAccountId, categoryId, database })
     return this.transactionsRepo.create({
       data: {
         userId, bankAccountId, categoryId, name, value, type, date
       }
-    })
+    }, database)
   }
 
   findAllByUserId(userId: string, filters: { month: number, year: number, bankAccountId?: string, type: TransactionType }) {
@@ -89,12 +90,13 @@ export class TransactionsService {
     userId,
     bankAccountId,
     categoryId,
-    transactionId
-  }: { userId: string, bankAccountId?: string, categoryId?: string, transactionId?: string }) {
+    transactionId,
+    database
+  }: { userId: string, bankAccountId?: string, categoryId?: string, transactionId?: string, database?: Prisma.TransactionClient }) {
     await Promise.all([
       transactionId && this.validateTransactionOwnershipService.validate(userId, transactionId),
-      bankAccountId && this.validateBankAccountOwnershipService.validate(userId, bankAccountId),
-      categoryId && this.validateCategoryOwnershipService.validate(userId, categoryId)
+      bankAccountId && this.validateBankAccountOwnershipService.validate(userId, bankAccountId, database),
+      categoryId && this.validateCategoryOwnershipService.validate(userId, categoryId, database)
     ])
   }
 }

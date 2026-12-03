@@ -37,6 +37,31 @@ This Chrome run used the local API and PostgreSQL with fictitious data. The dash
 
 </details>
 
+## Expense chat
+
+Expense chat is an independent extension developed after the `v1.0.0-jstack-course` baseline. Open **Registrar via chat** in the dashboard, describe one expense in Portuguese, and review the amount, date, account, and category before confirming.
+
+Select a model that supports structured output in `api/.env`.
+
+| Variable | Local runtime | Hosted API |
+| --- | --- | --- |
+| `EXPENSE_CHAT_LLM_PROVIDER` | `ollama` | `gemini` |
+| `EXPENSE_CHAT_LLM_MODEL` | Model installed on your Ollama server | Gemini model ID |
+| `EXPENSE_CHAT_OLLAMA_URL` | Optional. Defaults to `http://127.0.0.1:11434`. | |
+| `EXPENSE_CHAT_GEMINI_API_KEY` | | Gemini API key, kept on the API server |
+
+Apply the Prisma migrations to your development database before starting the API. A local Ollama outage returns a retryable error and keeps the request local. With the Gemini adapter, the API sends the relevant message text to Gemini for interpretation. PostgreSQL remains responsible for the confirmed expense.
+
+### Expense chat API tests
+
+Set `TEST_DATABASE_URL` to a disposable PostgreSQL database URL with `?schema=expense_chat_test`. The test suite creates users and installs a temporary database constraint to verify rollback.
+
+```bash
+cd api
+DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
+npm test -- --runInBand --runTestsByPath src/modules/transaction-chat/expense-chat.spec.ts
+```
+
 ## Prerequisites
 
 - Node.js 24 and npm (the demo used Node.js 24.11.0).

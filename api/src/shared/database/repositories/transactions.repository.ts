@@ -6,8 +6,8 @@ import { Prisma } from '@prisma/client';
 export class TransactionsRepository {
   constructor(private readonly prismaService: PrismaService) { }
 
-  create(createDto: Prisma.TransactionCreateArgs) {
-    return this.prismaService.transaction.create(createDto)
+  create(createDto: Prisma.TransactionCreateArgs, database: Prisma.TransactionClient = this.prismaService) {
+    return database.transaction.create(createDto)
   }
   findMany(findManyDto: Prisma.TransactionFindManyArgs) {
     return this.prismaService.transaction.findMany(findManyDto)

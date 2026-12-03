@@ -6,6 +6,7 @@ import {
   DashboardContext,
   DashboardProvider,
 } from './components/DashboardContext/index.tsx';
+import { ExpenseChat } from './components/ExpenseChat';
 import { Fab } from './components/Fab/index.tsx';
 import { NewAccountModal } from './modals/NewAccountModal/index.tsx';
 import { NewTransactionModal } from './modals/NewTransactionModal/index.tsx';
@@ -19,7 +20,10 @@ const Dashboard = () => {
           <div className='h-full p-4 md:px-8 md:pb-16 md:pt-6 flex flex-col gap-4'>
             <header className='h-10 flex items-center justify-between'>
               <Logo className='h-6 text-teal-900' />
-              <UserMenu />
+              <div className='flex items-center gap-2 sm:gap-4'>
+                <ExpenseChat />
+                <UserMenu />
+              </div>
             </header>
 
             <main className='flex-1 flex flex-col md:flex-row gap-4 max-h-full'>

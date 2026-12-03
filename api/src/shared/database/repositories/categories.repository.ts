@@ -11,8 +11,8 @@ export class CategoriesRepository {
   //   return this.prismaService.user.create(createDto)
   // }
 
-  findFirst(findFirstDto: Prisma.CategoryFindFirstArgs) {
-    return this.prismaService.category.findFirst(findFirstDto)
+  findFirst(findFirstDto: Prisma.CategoryFindFirstArgs, database: Prisma.TransactionClient = this.prismaService) {
+    return database.category.findFirst(findFirstDto)
   }
 
   findMany(findManyDto: Prisma.CategoryFindManyArgs) {

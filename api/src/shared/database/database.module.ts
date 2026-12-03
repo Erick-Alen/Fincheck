@@ -10,7 +10,7 @@ import { TransactionsRepository } from './repositories/transactions.repository';
 @Module({
   providers: [UsersRepository, PrismaService, CategoriesRepository, BankAccountsRepository, TransactionsRepository],
   //module providers are ALWAYS PRIVATE, so we need to export users repo
-  exports:[UsersRepository, CategoriesRepository, BankAccountsRepository, TransactionsRepository]
+  exports:[PrismaService, UsersRepository, CategoriesRepository, BankAccountsRepository, TransactionsRepository]
 })
 
 export class DatabaseModule {}

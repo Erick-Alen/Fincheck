@@ -19,6 +19,7 @@ model User {
   bankAccounts BankAccount[]
   categories   Category[]
   transactions Transaction[]
+  expenseChatProposals ExpenseChatProposal[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -87,4 +88,24 @@ model Transaction {
   category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   @@map("transactions")
+}
+
+model ExpenseChatProposal {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  name             String
+  amountCents      Int       @map("amount_cents")
+  date             DateTime
+  bankAccountId    String    @map("bank_account_id") @db.Uuid
+  bankAccountName  String    @map("bank_account_name")
+  categoryId       String    @map("category_id") @db.Uuid
+  categoryName     String    @map("category_name")
+  expiresAt        DateTime  @map("expires_at")
+  transactionId    String?   @map("transaction_id") @db.Uuid
+  receiptExpiresAt DateTime? @map("receipt_expires_at")
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([receiptExpiresAt])
+  @@map("expense_chat_proposals")
 }
