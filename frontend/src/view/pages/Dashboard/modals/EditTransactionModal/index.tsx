@@ -42,6 +42,7 @@ export const EditTransactionModal = ({
   if (isDeleteModalOpen) {
     return (
       <ConfirmDeleteModal
+        dialogTitle='Delete transaction'
         title='Are you sure you want to delete this transaction?'
         isPending={isPendingDeleteTransaction}
         onClose={handleCloseDeleteModal}
@@ -55,7 +56,7 @@ export const EditTransactionModal = ({
       open={open}
       onClose={onClose}
       rightAction={
-        <button onClick={handleOpenDeleteModal}>
+        <button type='button' aria-label='Delete transaction' onClick={handleOpenDeleteModal}>
           <TrashIcon className='w-6 h-6 text-red-600' />
         </button>
       }

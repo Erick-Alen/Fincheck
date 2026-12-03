@@ -1,4 +1,5 @@
-import { ComponentProps } from 'react';
+import { forwardRef } from 'react';
+import type { ComponentProps } from 'react';
 import { cn } from '../../app/utils/cn';
 import { Spinner } from './Spinner';
 
@@ -7,17 +8,18 @@ interface ButtonProps extends ComponentProps<'button'> {
   variant?: 'danger' | 'ghost';
 }
 
-export const Button = ({
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({
   className,
   isPending,
   disabled,
   children,
   variant,
   ...props
-}: ButtonProps) => {
+}, ref) {
   return (
     <button
       {...props}
+      ref={ref}
       disabled={disabled || isPending}
       className={cn(
         'bg-teal-900 hover:bg-teal-800 text-white disabled:bg-gray-100 disabled:text-gray-400 font-medium rounded-2xl px-6 h-12 active:bg-teal-950 transition-all flex items-center justify-center',
@@ -31,4 +33,4 @@ export const Button = ({
       {isPending && <Spinner danger={variant === 'danger'} />}
     </button>
   );
-};
+});

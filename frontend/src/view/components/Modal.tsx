@@ -21,6 +21,7 @@ export const Modal = ({ children, title, open, rightAction, onClose }: ModalProp
           )}
         />
         <RdxDialog.Content
+          aria-describedby={undefined}
           className={cn(
             'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl z-50 p-6 space-y-10 w-full max-w-[400px]',
             'data-[state=open]:animate-contentShow',
@@ -29,20 +30,17 @@ export const Modal = ({ children, title, open, rightAction, onClose }: ModalProp
         >
           <header className='h-12 flex justify-between items-center text-gray-800'>
             <button
+              type='button'
+              aria-label='Close dialog'
               onClick={onClose}
               className='w-12 h-12 p-3 flex items-center justify-center outline-none'
             >
               <Cross2Icon className='w-6 h-6' />
             </button>
-            <span className='text-lg font-bold tracking-[-1px]'>{title}</span>
-            <button
-              className={cn(
-                'w-12 h-12 p-3 flex items-center justify-center',
-                !rightAction && 'cursor-auto'
-              )}
-            >
+            <RdxDialog.Title className='text-lg font-bold tracking-[-0.5px]'>{title}</RdxDialog.Title>
+            <div className='w-12 h-12 p-3 flex items-center justify-center'>
               {rightAction}
-            </button>
+            </div>
           </header>
           <div>{children}</div>
         </RdxDialog.Content>

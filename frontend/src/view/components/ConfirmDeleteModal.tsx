@@ -6,6 +6,7 @@ type ConfirmDeleteModalProps = {
   onClose: () => void;
   onConfirm: () => void;
   title: string;
+  dialogTitle?: string;
   description?: string;
   isPending?: boolean;
 };
@@ -14,11 +15,12 @@ export const ConfirmDeleteModal = ({
   onConfirm,
   onClose,
   title,
+  dialogTitle = 'Delete account',
   description,
   isPending
 }: ConfirmDeleteModalProps) => {
   return (
-    <Modal onClose={onClose} open title='Delete account'>
+    <Modal onClose={onClose} open title={dialogTitle}>
       <div className='flex flex-col items-center justify-center text-center gap-6'>
         <div className='w-[52px] h-[52px] bg-red-50 flex items-center justify-center rounded-full'>
           <TrashIcon className='w-6 h-6 text-red-900' />
