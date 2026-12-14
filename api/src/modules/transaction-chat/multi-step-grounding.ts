@@ -11,38 +11,11 @@ const ANAPHORIC_ACCOUNT_RE =
   /\b(?:dali|nela|nele|nessa\s+conta|nesta\s+conta|na\s+mesma(?:\s+conta)?|dela|dele|ali|from\s+it|in\s+it|on\s+it|into\s+it|that\s+account|same\s+account|there)\b/i;
 
 const CLAUSE_SPLIT_RE =
-  /\s*(?:;\s*|\.\s+(?=\p{L})|\s+e\s+depois\s+|\s+e\s+em\s+seguida\s+|\s+em\s+seguida\s+|\s+depois\s+|\s+and\s+then\s+|\s+then\s+|,?\s+(?:e|and)?\s*(?=(?:crie|cria|criei|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\s+much|what)\b))/iu;
+  /\s*(?:;\s*|\.\s+(?=\p{L})|\s+e\s+depois\s+|\s+e\s+em\s+seguida\s+|\s+em\s+seguida\s+|\s+depois\s+|\s+and\s+then\s+|\s+then\s+|,?\s+(?:e|and)?\s*(?=(?:crie|cria|criei|anote|anota|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\s+much|what)\b))/iu;
 
-function normalizeForSubstringCheck(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function resolveClauses(message: string, steps: ModelStepIntent[]): string[] | undefined {
-  const splitClauses = message.split(CLAUSE_SPLIT_RE).map(part => part.trim()).filter(Boolean);
-  if (splitClauses.length === steps.length) return splitClauses;
-
-  const normalizedMessage = normalizeForSubstringCheck(message);
-  const clauses: string[] = [];
-  let cursor = 0;
-  for (const step of steps) {
-    const clause = step.clause?.trim();
-    if (!clause) return undefined;
-
-    const normalizedClause = normalizeForSubstringCheck(clause).replace(/[.!?;,]+$/, '').trim();
-    if (!normalizedClause) return undefined;
-
-    const start = normalizedMessage.indexOf(normalizedClause, cursor);
-    if (start < 0) return undefined;
-
-    clauses.push(clause);
-    cursor = start + normalizedClause.length;
-  }
-  return clauses;
+function resolveClauses(message: string, expectedCount: number): string[] | undefined {
+  const clauses = message.split(CLAUSE_SPLIT_RE).map(part => part.trim()).filter(Boolean);
+  return clauses.length === expectedCount ? clauses : undefined;
 }
 
 function toSingleModelIntent(step: ModelStepIntent | QueuedChatStepDto): ModelExpenseIntent {
@@ -70,7 +43,7 @@ export function groundChatSteps(
     return { kind: 'unsupported' };
   }
 
-  const clauses = resolveClauses(message, steps);
+  const clauses = resolveClauses(message, steps.length);
   if (!clauses) return { kind: 'unsupported' };
   const priorAccountNames: string[] = [];
   const groundedSteps: QueuedChatStepDto[] = [];
