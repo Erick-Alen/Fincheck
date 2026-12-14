@@ -4,7 +4,11 @@ export function resolveExpenseDate(text: string, timeZone: string, now: Date): D
     return;
   }
 
-  const relativeDays = ['hoje', 'ontem', 'anteontem'].indexOf(input);
+  const relativeDays = [
+    ['today', 'hoje'],
+    ['yesterday', 'ontem'],
+    ['the day before yesterday', 'anteontem'],
+  ].findIndex(aliases => aliases.includes(input));
   const brazilianDate = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(input);
   let calendarDate = brazilianDate
     ? `${brazilianDate[3]}-${brazilianDate[2]}-${brazilianDate[1]}`

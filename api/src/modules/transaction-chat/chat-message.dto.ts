@@ -1,8 +1,12 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsOptional, IsString, IsTimeZone, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, IsTimeZone, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
 import { ExpenseDraft } from './expense-intent';
 
 export class ChatDraft extends ExpenseDraft {
+  @IsOptional()
+  @IsIn(['create_expense', 'create_income'])
+  kind?: 'create_expense' | 'create_income';
+
   @IsOptional()
   @IsUUID()
   bankAccountId?: string;
@@ -13,6 +17,10 @@ export class ChatDraft extends ExpenseDraft {
 }
 
 export class ChatMessageDto {
+  @IsOptional()
+  @IsBoolean()
+  correction?: boolean;
+
   @IsOptional()
   @IsString()
   @MinLength(1)
@@ -30,4 +38,8 @@ export class ChatMessageDto {
   @IsOptional()
   @IsIn(['name', 'amountCents', 'dateText', 'accountName', 'categoryName'])
   missingField?: keyof ExpenseDraft;
+
+  @IsOptional()
+  @IsUUID()
+  deleteExpenseId?: string;
 }

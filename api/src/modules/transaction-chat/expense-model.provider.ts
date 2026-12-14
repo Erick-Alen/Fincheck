@@ -1,4 +1,4 @@
-import { ExpenseIntentExtractor, expenseIntentSchema, expensePrompt } from './expense-intent';
+import { ExpenseIntentExtractor, expenseIntentSchema, expensePrompt, expenseUserMessage } from './expense-intent';
 
 async function modelRequest(url: URL, body: object, headers: Record<string, string> = {}) {
   const response = await fetch(url, {
@@ -17,14 +17,14 @@ async function modelRequest(url: URL, body: object, headers: Record<string, stri
 export class OllamaExpenseExtractor implements ExpenseIntentExtractor {
   constructor(private readonly url: URL, private readonly model: string) {}
 
-  async extract({ message, missingField }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
+  async extract({ message, missingField, localDate, creationKind, draft }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
     const result = await modelRequest(this.url, {
       model: this.model,
       stream: false,
       format: expenseIntentSchema,
       messages: [
-        { role: 'system', content: expensePrompt(missingField) },
-        { role: 'user', content: message },
+        { role: 'system', content: expensePrompt(localDate) },
+        { role: 'user', content: expenseUserMessage(message, missingField, creationKind, draft) },
       ],
       options: { temperature: 0 },
     });
@@ -35,13 +35,13 @@ export class OllamaExpenseExtractor implements ExpenseIntentExtractor {
 export class GeminiExpenseExtractor implements ExpenseIntentExtractor {
   constructor(private readonly model: string, private readonly apiKey: string) {}
 
-  async extract({ message, missingField }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
+  async extract({ message, missingField, localDate, creationKind, draft }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
     const endpoint = new URL(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
     );
     const result = await modelRequest(endpoint, {
-      systemInstruction: { parts: [{ text: expensePrompt(missingField) }] },
-      contents: [{ role: 'user', parts: [{ text: message }] }],
+      systemInstruction: { parts: [{ text: expensePrompt(localDate) }] },
+      contents: [{ role: 'user', parts: [{ text: expenseUserMessage(message, missingField, creationKind, draft) }] }],
       generationConfig: {
         responseMimeType: 'application/json',
         responseJsonSchema: expenseIntentSchema,
