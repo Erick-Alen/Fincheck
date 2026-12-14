@@ -11,6 +11,35 @@ export type ExpenseDraft = {
   categoryId?: string;
 };
 
+export type StepProgress = {
+  current: number;
+  total: number;
+};
+
+export type QueuedChatStep = {
+  kind: string;
+  name?: string;
+  amountCents?: number;
+  dateText?: string;
+  accountName?: string;
+  categoryName?: string;
+  transactionType?: 'INCOME' | 'OUTCOME';
+  accountType?: 'CHECKING' | 'INVESTMENT' | 'CASH';
+  color?: string;
+  openingCents?: number;
+  targetName?: string;
+  targetAccount?: string;
+  targetDate?: string;
+  targetAmountCents?: number;
+  endDate?: string;
+};
+
+export type QueueMetadata = {
+  stepProgress?: StepProgress;
+  remainingSteps?: QueuedChatStep[];
+  pendingAccountStep?: QueuedChatStep;
+};
+
 export type Clarification = {
   kind: 'clarification';
   draft: ExpenseDraft;
@@ -18,7 +47,7 @@ export type Clarification = {
   message: string;
   options?: { id: string; name: string }[];
   action?: 'create_account';
-};
+} & QueueMetadata;
 
 type ExpensePreview = {
   name: string;
@@ -37,13 +66,14 @@ export type ExpenseProposal = {
 } & (
   | { action: 'CREATE_EXPENSE'; preview: CreateExpensePreview }
   | { action: 'DELETE_EXPENSE'; preview: DeleteExpensePreview }
-);
+) &
+  QueueMetadata;
 
 export type ExpenseSelection = {
   kind: 'expense_selection';
   message: string;
   options: (Pick<ExpensePreview, 'name' | 'amountCents' | 'date' | 'account'> & { id: string })[];
-};
+} & QueueMetadata;
 
 export type ChatRow = { label: string; detail?: string };
 export type ActionProposal = {
@@ -52,13 +82,19 @@ export type ActionProposal = {
   proposalId: string;
   message: string;
   fields: Required<ChatRow>[];
-};
-export type ActionSelection = { kind: 'action_options'; message: string; options: ActionProposal[] };
+} & QueueMetadata;
+export type ActionSelection = { kind: 'action_options'; message: string; options: ActionProposal[] } & QueueMetadata;
 export type DashboardChatAction = 'show_amounts' | 'hide_amounts' | 'open_filters' | 'sign_out' | 'sign_in' | 'register';
-export type DashboardChatReply = { kind: 'ui_action'; action: DashboardChatAction; message: string };
-type ChatReply = Clarification | ExpenseSelection | ExpenseProposal | ActionProposal | ActionSelection | DashboardChatReply
-  | { kind: 'result'; message: string; rows: ChatRow[] }
-  | { kind: 'unsupported' | 'notice'; message: string };
+export type DashboardChatReply = { kind: 'ui_action'; action: DashboardChatAction; message: string } & QueueMetadata;
+export type ChatReply =
+  | Clarification
+  | ExpenseSelection
+  | ExpenseProposal
+  | ActionProposal
+  | ActionSelection
+  | DashboardChatReply
+  | ({ kind: 'result'; message: string; rows: ChatRow[] } & QueueMetadata)
+  | ({ kind: 'unsupported' | 'notice'; message: string } & QueueMetadata);
 
 type PrepareExpenseInput = {
   correction?: boolean;
@@ -66,6 +102,9 @@ type PrepareExpenseInput = {
   draft?: ExpenseDraft;
   missingField?: Clarification['field'];
   deleteExpenseId?: string;
+  queuedStep?: QueuedChatStep;
+  remainingSteps?: QueuedChatStep[];
+  stepProgress?: StepProgress;
 };
 
 export const expenseChatService = {

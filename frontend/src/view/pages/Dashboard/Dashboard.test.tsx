@@ -1044,6 +1044,339 @@ describe('Fincheck chat', () => {
       audio.cleanupAudio();
     }
   });
+
+  it('advances through a multi-action queue one confirmation at a time', async () => {
+    const accounts = [account];
+    const transactions: Transaction[] = [];
+    const picPayAccount = {
+      id: 'picpay-id',
+      name: 'PicPay',
+      type: 'CASH',
+      initialBalance: 16000,
+      currentBalance: 16000,
+      color: '#40C057',
+    };
+    const queuedExpenseStep = {
+      kind: 'create_expense' as const,
+      name: 'Almoço',
+      amountCents: 4590,
+      dateText: '2026-11-18',
+      accountName: 'PicPay',
+      categoryName: 'Food',
+    };
+
+    const handleChat = vi.fn<AxiosAdapter>(async config => {
+      if (config.url === '/transaction-chat/proposals/picpay-proposal/confirm') {
+        accounts.push(picPayAccount);
+        return reply(config, { action: 'CREATE_ACCOUNT', bankAccountId: picPayAccount.id });
+      }
+      if (config.url === '/transaction-chat/proposals/picpay-lunch-proposal/confirm') {
+        transactions.push({
+          id: 'picpay-lunch-tx',
+          name: 'Almoço',
+          value: 45.9,
+          type: 'OUTCOME',
+          bankAccountId: picPayAccount.id,
+          categoryId: category.id,
+          category,
+          date: '2026-11-18T12:00:00.000Z',
+        });
+        return reply(config, { action: 'CREATE_EXPENSE', transactionId: 'picpay-lunch-tx' });
+      }
+      const body = JSON.parse(String(config.data));
+      if (body.queuedStep) {
+        return reply(config, {
+          kind: 'proposal',
+          action: 'CREATE_EXPENSE',
+          proposalId: 'picpay-lunch-proposal',
+          stepProgress: { current: 2, total: 2 },
+          remainingSteps: [],
+          preview: {
+            name: 'Almoço',
+            amountCents: 4590,
+            date: '2026-11-18',
+            account: 'PicPay',
+            bankAccountId: picPayAccount.id,
+            category: 'Food',
+            categoryId: category.id,
+          },
+        });
+      }
+      return reply(config, {
+        kind: 'action_proposal',
+        action: 'CREATE_ACCOUNT',
+        proposalId: 'picpay-proposal',
+        message: 'Review the new account.',
+        stepProgress: { current: 1, total: 2 },
+        remainingSteps: [queuedExpenseStep],
+        fields: [
+          { label: 'Account', detail: 'PicPay' },
+          { label: 'Type', detail: 'Cash' },
+          { label: 'Opening balance', detail: 'R$ 16.000,00' },
+          { label: 'Color', detail: '#40C057' },
+        ],
+      });
+    });
+
+    const { user } = await renderApp({ accounts, transactions, handleChat });
+    const { dialog, composer, send } = await openChat(user);
+
+    await user.type(
+      composer,
+      'Crie uma conta PicPay do tipo dinheiro na cor verde com saldo inicial de 16 mil reais e tire 45,90 reais dali para o almoço em 2026-11-18.',
+    );
+    await user.click(send);
+
+    expect(await dialog.findByText('Step 1 of 2')).toBeVisible();
+    const createAccountBtn = await dialog.findByRole('button', { name: 'Create account' });
+    expect(accounts).toHaveLength(1);
+    expect(transactions).toHaveLength(0);
+
+    await user.click(createAccountBtn);
+
+    expect(await dialog.findByText('Account created.')).toBeVisible();
+    expect(await dialog.findByText('Step 2 of 2')).toBeVisible();
+    const confirmExpenseBtn = await dialog.findByRole('button', { name: 'Confirm' });
+    expect(accounts).toHaveLength(2);
+    expect(transactions).toHaveLength(0);
+
+    const step2Request = JSON.parse(String(handleChat.mock.calls[2][0].data));
+    expect(step2Request).toMatchObject({
+      queuedStep: queuedExpenseStep,
+      remainingSteps: [],
+      stepProgress: { current: 2, total: 2 },
+    });
+    expect(step2Request.message).toBeUndefined();
+
+    await user.click(confirmExpenseBtn);
+
+    expect(await dialog.findByText('Expense recorded.')).toBeVisible();
+    expect(dialog.queryByText(/Step \d+ of \d+/)).not.toBeInTheDocument();
+    expect(transactions).toHaveLength(1);
+    await waitFor(() => expect(screen.getAllByText('PicPay').length).toBeGreaterThanOrEqual(3));
+  });
+
+  it('auto-advances past read-only and non-auth toggle steps in a queue', async () => {
+    const queuedWriteStep = {
+      kind: 'create_expense' as const,
+      name: 'Café',
+      amountCents: 1200,
+      dateText: '2026-12-02',
+      accountName: 'Carteira',
+      categoryName: 'Food',
+    };
+
+    const handleChat = vi
+      .fn<AxiosAdapter>()
+      .mockImplementationOnce(async config =>
+        reply(config, {
+          kind: 'result',
+          message: 'Total balance: R$ 100,00',
+          rows: [{ label: 'Carteira', detail: 'R$ 100,00' }],
+          stepProgress: { current: 1, total: 2 },
+          remainingSteps: [queuedWriteStep],
+        }),
+      )
+      .mockImplementationOnce(async config =>
+        reply(config, {
+          ...proposal,
+          stepProgress: { current: 2, total: 2 },
+          remainingSteps: [],
+        }),
+      )
+      .mockImplementationOnce(async config =>
+        reply(config, {
+          kind: 'ui_action',
+          action: 'hide_amounts',
+          message: 'Amounts hidden.',
+          stepProgress: { current: 1, total: 4 },
+          remainingSteps: [
+            { kind: 'show_amounts' },
+            { kind: 'open_filters' },
+            queuedWriteStep,
+          ],
+        }),
+      )
+      .mockImplementationOnce(async config =>
+        reply(config, {
+          kind: 'ui_action',
+          action: 'show_amounts',
+          message: 'Amounts shown.',
+          stepProgress: { current: 2, total: 4 },
+          remainingSteps: [{ kind: 'open_filters' }, queuedWriteStep],
+        }),
+      )
+      .mockImplementationOnce(async config =>
+        reply(config, {
+          kind: 'ui_action',
+          action: 'open_filters',
+          message: 'Filters opened.',
+          stepProgress: { current: 3, total: 4 },
+          remainingSteps: [queuedWriteStep],
+        }),
+      )
+      .mockImplementationOnce(async config =>
+        reply(config, {
+          ...proposal,
+          stepProgress: { current: 4, total: 4 },
+          remainingSteps: [],
+        }),
+      );
+
+    const { user } = await renderApp({ handleChat });
+    const { dialog, composer, send } = await openChat(user);
+
+    await user.type(composer, 'Mostre meu saldo e lance R$ 45,90 de almoço');
+    await user.click(send);
+
+    expect(await dialog.findByText('Total balance: R$ 100,00')).toBeVisible();
+    expect(await dialog.findByText('Step 2 of 2')).toBeVisible();
+    expect(await dialog.findByRole('button', { name: 'Confirm' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Fincheck chat' })).toBeVisible();
+
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    const refreshedComposer = dialog.getByRole('textbox', { name: 'Describe your request' });
+    const refreshedSend = dialog.getByRole('button', { name: 'Send' });
+    await user.type(refreshedComposer, 'Esconda valores, mostre valores, abra filtros e lance almoço');
+    await user.click(refreshedSend);
+
+    const filtersModal = await screen.findByRole('dialog', { name: 'Filters' });
+    expect(filtersModal).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(filtersModal).not.toBeInTheDocument());
+
+    expect(screen.getByRole('dialog', { name: 'Fincheck chat' })).toBeVisible();
+    expect(await dialog.findByText('Amounts hidden.')).toBeVisible();
+    expect(await dialog.findByText('Amounts shown.')).toBeVisible();
+    expect(await dialog.findByText('Filters opened.')).toBeVisible();
+    expect(await dialog.findByText('Step 4 of 4')).toBeVisible();
+    expect(localStorage.getItem(storageKeys.VALUES_VISIBLE)).toBe('true');
+  });
+
+  it('cancels remaining queued actions while keeping earlier confirmed steps', async () => {
+    const accounts = [account];
+    const transactions: Transaction[] = [];
+    const createdAccount = {
+      id: 'mercado-pago-id',
+      name: 'Mercado Pago',
+      type: 'CASH',
+      initialBalance: 500,
+      currentBalance: 500,
+      color: '#FAB005',
+    };
+    const queuedStep2 = {
+      kind: 'create_expense' as const,
+      name: 'Café',
+      amountCents: 3000,
+      dateText: '2026-12-02',
+      accountName: 'Mercado Pago',
+      categoryName: 'Food',
+    };
+
+    const handleChat = vi.fn<AxiosAdapter>(async config => {
+      if (config.url === '/transaction-chat/proposals/mp-account-proposal/confirm') {
+        accounts.push(createdAccount);
+        return reply(config, { action: 'CREATE_ACCOUNT', bankAccountId: createdAccount.id });
+      }
+      const body = JSON.parse(String(config.data));
+      if (body.message === 'cancelar') {
+        return reply(config, { kind: 'notice', message: 'Canceled remaining actions.' });
+      }
+      if (body.queuedStep) {
+        return reply(config, {
+          ...proposal,
+          proposalId: 'mp-expense-proposal',
+          stepProgress: { current: 2, total: 2 },
+          remainingSteps: [],
+        });
+      }
+      if (body.message?.includes('sem valor')) {
+        return reply(config, {
+          kind: 'clarification',
+          field: 'amountCents',
+          message: 'How much did you spend in BRL?',
+          draft: { name: 'Café' },
+          stepProgress: { current: 1, total: 2 },
+          remainingSteps: [queuedStep2],
+        });
+      }
+      return reply(config, {
+        kind: 'action_proposal',
+        action: 'CREATE_ACCOUNT',
+        proposalId: 'mp-account-proposal',
+        message: 'Review the new account.',
+        stepProgress: { current: 1, total: 2 },
+        remainingSteps: [queuedStep2],
+        fields: [
+          { label: 'Account', detail: 'Mercado Pago' },
+          { label: 'Type', detail: 'Cash' },
+          { label: 'Opening balance', detail: 'R$ 500,00' },
+          { label: 'Color', detail: '#FAB005' },
+        ],
+      });
+    });
+
+    const { user } = await renderApp({ accounts, transactions, handleChat });
+    const { dialog, composer, send } = await openChat(user);
+
+    await user.type(composer, 'Crie conta Mercado Pago e lance café');
+    await user.click(send);
+
+    await user.click(await dialog.findByRole('button', { name: 'Create account' }));
+    expect(await dialog.findByText('Account created.')).toBeVisible();
+    expect(accounts).toHaveLength(2);
+
+    expect(await dialog.findByText('Step 2 of 2')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+
+    expect(await dialog.findByText('Canceled remaining actions.')).toBeVisible();
+    expect(dialog.queryByText(/Step \d+ of \d+/)).not.toBeInTheDocument();
+    expect(accounts).toHaveLength(2);
+    expect(transactions).toHaveLength(0);
+    expect(
+      handleChat.mock.calls.some(([req]) => req.url === '/transaction-chat/proposals/mp-expense-proposal/confirm'),
+    ).toBe(false);
+
+    const nextComposer = dialog.getByRole('textbox', { name: 'Describe your request' });
+    const nextSend = dialog.getByRole('button', { name: 'Send' });
+    await user.type(nextComposer, 'Gastei sem valor e mostre saldo');
+    await user.click(nextSend);
+    expect(await dialog.findByText('Step 1 of 2')).toBeVisible();
+    expect(await dialog.findByText('How much did you spend in BRL?')).toBeVisible();
+
+    await user.type(dialog.getByRole('textbox', { name: 'Describe your request' }), 'cancelar');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(dialog.getAllByText('Canceled remaining actions.')).toHaveLength(2));
+    expect(dialog.queryByText(/Step \d+ of \d+/)).not.toBeInTheDocument();
+  });
+
+  it('halts the action queue when confirming a step fails', async () => {
+    const handleChat = vi.fn<AxiosAdapter>(async config => {
+      if (config.url === '/transaction-chat/proposals/stale-step1/confirm') {
+        return reply(config, { message: 'The preview expired.' }, 409);
+      }
+      return reply(config, {
+        ...proposal,
+        proposalId: 'stale-step1',
+        stepProgress: { current: 1, total: 2 },
+        remainingSteps: [{ kind: 'get_balance' }],
+      });
+    });
+
+    const { user } = await renderApp({ handleChat });
+    const { dialog, composer, send } = await openChat(user);
+
+    await user.type(composer, 'Gastei R$ 45,90 no almoço e mostre meu saldo');
+    await user.click(send);
+
+    expect(await dialog.findByText('Step 1 of 2')).toBeVisible();
+    await user.click(await dialog.findByRole('button', { name: 'Confirm' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('This preview expired or changed. Send the expense again.');
+    expect(dialog.queryByText(/Step \d+ of \d+/)).not.toBeInTheDocument();
+    expect(handleChat).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('Dashboard', () => {

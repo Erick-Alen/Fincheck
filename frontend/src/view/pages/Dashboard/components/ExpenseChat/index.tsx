@@ -10,7 +10,17 @@ import { QUERY_KEYS } from '@/app/config/constants';
 import { useAuth } from '@/app/hooks/useAuth';
 import { expenseChatService } from '@/app/services/expenseChatService';
 import type {
-  ActionProposal, ActionSelection, ChatRow, Clarification, DashboardChatReply, ExpenseDraft, ExpenseProposal, ExpenseSelection,
+  ActionProposal,
+  ActionSelection,
+  ChatReply,
+  ChatRow,
+  Clarification,
+  DashboardChatReply,
+  ExpenseDraft,
+  ExpenseProposal,
+  ExpenseSelection,
+  QueuedChatStep,
+  StepProgress,
 } from '@/app/services/expenseChatService';
 import { routes } from '@/router/routes';
 import { Button } from '@/view/components/Button';
@@ -20,6 +30,11 @@ import { ExpenseDetailsForm } from './ExpenseDetailsForm';
 
 type Entry = { speaker: 'user' | 'assistant'; text: string; rows?: ChatRow[] };
 type Proposal = ExpenseProposal | ActionProposal;
+type QueueState = {
+  stepProgress: StepProgress;
+  remainingSteps: QueuedChatStep[];
+  pendingAccountStep?: QueuedChatStep;
+};
 
 const confirmation: Record<Proposal['action'], { label: string; done: string }> = {
   CREATE_EXPENSE: { label: 'Confirm', done: 'Expense recorded.' },
@@ -140,6 +155,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const [entries, setEntries] = useState<Entry[]>([]);
   const [followUp, setFollowUp] = useState<Clarification | ExpenseSelection | ActionSelection | DashboardChatReply>();
   const [proposal, setProposal] = useState<Proposal>();
+  const [queueState, setQueueState] = useState<QueueState>();
   const [pending, setPending] = useState<'message' | 'confirm'>();
   const [dictation, setDictation] = useState<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState(30);
@@ -388,6 +404,86 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     onOpenChange(next);
   }
 
+  function applyNonAuthToggle(action: DashboardChatReply['action']) {
+    if (action === 'show_amounts' || action === 'hide_amounts') {
+      setAmountsVisible(action === 'show_amounts');
+    } else if (action === 'open_filters') {
+      setIsFiltersModalOpen(true);
+    }
+  }
+
+  function isAutoAdvancingStep(reply: ChatReply): boolean {
+    if (reply.kind === 'result') return true;
+    if (reply.kind === 'ui_action') {
+      return reply.action === 'show_amounts' || reply.action === 'hide_amounts' || reply.action === 'open_filters';
+    }
+    return false;
+  }
+
+  async function consumeReplyChain(initialReply: ChatReply, initialUserLabel?: string, isEditingReply = false) {
+    let reply = initialReply;
+    let userLabel = initialUserLabel;
+    let editingFlag = isEditingReply;
+
+    for (;;) {
+      const replyText = reply.kind === 'proposal'
+        ? (reply.action === 'DELETE_EXPENSE' ? 'Review the expense to delete.' :
+          editingFlag ? 'Review the updated expense before confirming.' : 'Review the expense before confirming.')
+        : reply.message;
+      editingFlag = false;
+
+      const inMultiQueue = Boolean(reply.stepProgress && reply.stepProgress.total > 1);
+      const autoAdvance = inMultiQueue && isAutoAdvancingStep(reply);
+
+      if (autoAdvance && reply.kind === 'ui_action') {
+        applyNonAuthToggle(reply.action);
+      }
+
+      const addedEntries: Entry[] = [
+        ...(userLabel ? [{ speaker: 'user' as const, text: userLabel }] : []),
+        { speaker: 'assistant', text: replyText, rows: reply.kind === 'result' ? reply.rows : undefined },
+      ];
+      userLabel = undefined;
+      setEntries(previous => [...previous, ...addedEntries]);
+
+      if (autoAdvance && reply.remainingSteps && reply.remainingSteps.length > 0 && reply.stepProgress) {
+        const [nextQueued, ...restQueued] = reply.remainingSteps;
+        reply = await expenseChatService.prepare({
+          queuedStep: nextQueued,
+          remainingSteps: restQueued,
+          stepProgress: {
+            current: reply.stepProgress.current + 1,
+            total: reply.stepProgress.total,
+          },
+        });
+        continue;
+      }
+
+      setEditing(false);
+      setMessage('');
+      setFollowUp(
+        !autoAdvance &&
+          (reply.kind === 'clarification' ||
+            reply.kind === 'expense_selection' ||
+            reply.kind === 'action_options' ||
+            reply.kind === 'ui_action')
+          ? reply
+          : undefined,
+      );
+      setProposal(reply.kind === 'proposal' || reply.kind === 'action_proposal' ? reply : undefined);
+      if (inMultiQueue && !autoAdvance && reply.stepProgress) {
+        setQueueState({
+          stepProgress: reply.stepProgress,
+          remainingSteps: reply.remainingSteps ?? [],
+          pendingAccountStep: reply.pendingAccountStep,
+        });
+      } else {
+        setQueueState(undefined);
+      }
+      break;
+    }
+  }
+
   async function prepare(input: { label?: string; message?: string; draft?: ExpenseDraft; deleteExpenseId?: string }) {
     if (pending || (proposal && !editing && !(proposal.action === 'CREATE_EXPENSE' && input.message))) {
       return;
@@ -396,27 +492,23 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     setPending('message');
     setError('');
     try {
+      const activeQueue = queueState;
+      const completingQueuedAccount = Boolean(activeQueue?.pendingAccountStep && input.message);
       const reply = await expenseChatService.prepare({
         correction: proposal?.action === 'CREATE_EXPENSE' && Boolean(input.message) ? true : undefined,
         message: input.message,
-        draft: input.draft,
-        missingField: input.deleteExpenseId ? undefined : clarification?.field,
+        draft: completingQueuedAccount ? undefined : input.draft,
+        missingField: completingQueuedAccount || input.deleteExpenseId ? undefined : clarification?.field,
         deleteExpenseId: input.deleteExpenseId,
+        ...(completingQueuedAccount ? { queuedStep: activeQueue?.pendingAccountStep } : {}),
+        ...(activeQueue
+          ? {
+              stepProgress: activeQueue.stepProgress,
+              remainingSteps: activeQueue.remainingSteps,
+            }
+          : {}),
       });
-      const replyText = reply.kind === 'proposal'
-        ? (reply.action === 'DELETE_EXPENSE' ? 'Review the expense to delete.' :
-          editing ? 'Review the updated expense before confirming.' : 'Review the expense before confirming.')
-        : reply.message;
-      setEntries(previous => [
-        ...previous,
-        ...(input.label ? [{ speaker: 'user' as const, text: input.label }] : []),
-        { speaker: 'assistant', text: replyText, rows: reply.kind === 'result' ? reply.rows : undefined },
-      ]);
-      setEditing(false);
-      setMessage('');
-      setFollowUp(reply.kind === 'clarification' || reply.kind === 'expense_selection' ||
-        reply.kind === 'action_options' || reply.kind === 'ui_action' ? reply : undefined);
-      setProposal(reply.kind === 'proposal' || reply.kind === 'action_proposal' ? reply : undefined);
+      await consumeReplyChain(reply, input.label, editing);
     } catch (failure) {
       const status = isAxiosError(failure) ? failure.response?.status : undefined;
       if (status === 401) {
@@ -435,26 +527,58 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     if (!proposal || pending || editing) {
       return;
     }
+    const activeProposal = proposal;
+    const activeQueue = queueState;
     setPending('confirm');
     setError('');
     try {
-      await expenseChatService.confirm(proposal.proposalId);
+      await expenseChatService.confirm(activeProposal.proposalId);
       setProposal(undefined);
       setEntries(previous => [...previous, {
         speaker: 'assistant',
-        text: confirmation[proposal.action].done,
-        rows: proposalFields(proposal),
+        text: confirmation[activeProposal.action].done,
+        rows: proposalFields(activeProposal),
       }]);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.TRANSACTIONS }),
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.BANK_ACCOUNTS }),
       ]);
+
+      if (activeQueue && activeQueue.remainingSteps.length > 0) {
+        const [nextQueued, ...restQueued] = activeQueue.remainingSteps;
+        const nextProgress: StepProgress = {
+          current: activeQueue.stepProgress.current + 1,
+          total: activeQueue.stepProgress.total,
+        };
+        setPending('message');
+        try {
+          const nextReply = await expenseChatService.prepare({
+            queuedStep: nextQueued,
+            remainingSteps: restQueued,
+            stepProgress: nextProgress,
+          });
+          await consumeReplyChain(nextReply);
+        } catch (nextFailure) {
+          setQueueState(undefined);
+          const nextStatus = isAxiosError(nextFailure) ? nextFailure.response?.status : undefined;
+          if (nextStatus === 401) {
+            signOut();
+          } else {
+            setError(nextStatus === 429
+              ? 'Message limit reached. Try again shortly.'
+              : 'Could not prepare the expense. Try again.');
+          }
+        }
+      } else {
+        setQueueState(undefined);
+      }
     } catch (failure) {
       const status = isAxiosError(failure) ? failure.response?.status : undefined;
       if (status === 401) {
         signOut();
       } else if (status === 404 || status === 409) {
         setProposal(undefined);
+        setQueueState(undefined);
         setError('This preview expired or changed. Send the expense again.');
       } else {
         setError('Could not verify the confirmation. Try confirming again.');
@@ -632,11 +756,16 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                   ))}
                 </ul>
                 <Button type='button' variant='ghost' className='h-9 px-4 text-sm' disabled={!!pending} onClick={() => {
+                  const wasQueued = Boolean(queueState);
                   setFollowUp(undefined);
                   setProposal(undefined);
+                  setQueueState(undefined);
                   setMessage('');
                   setError('');
-                  setEntries(previous => [...previous, { speaker: 'assistant', text: 'Canceled.' }]);
+                  setEntries(previous => [
+                    ...previous,
+                    { speaker: 'assistant', text: wasQueued ? 'Canceled remaining actions.' : 'Canceled.' },
+                  ]);
                 }}>Cancel</Button>
               </div>
             )}
@@ -645,6 +774,11 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                 onClick={() => runDashboardAction(followUp.action)}>
                 {followUp.message}
               </Button>
+            )}
+            {queueState && (
+              <p className='w-fit rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-900'>
+                Step {queueState.stepProgress.current} of {queueState.stepProgress.total}
+              </p>
             )}
             {proposal && <ProposalPreview proposal={proposal} />}
           </div>
@@ -687,12 +821,16 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
             {!dictating && (
               <div className='flex flex-wrap justify-end gap-2'>
                 <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
+                  const wasQueued = Boolean(queueState);
                   setProposal(undefined);
                   setFollowUp(undefined);
+                  setQueueState(undefined);
                   setMessage('');
                   setError('');
-                  setEntries(previous => [...previous, { speaker: 'assistant', text: deleting ? 'Deletion canceled.' :
-                    proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
+                  setEntries(previous => [...previous, { speaker: 'assistant', text: wasQueued
+                    ? 'Canceled remaining actions.'
+                    : deleting ? 'Deletion canceled.'
+                    : proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
                 }}>Cancel</Button>
                 {proposal.action === 'CREATE_EXPENSE' && <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
                   setError('');
