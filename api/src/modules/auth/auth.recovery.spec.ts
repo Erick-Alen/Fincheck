@@ -283,6 +283,7 @@ describe('Password recovery routes', () => {
 
   it('rejects replayed, superseded, and expired codes', async () => {
     const { user, email } = await createTestUser('Original@123');
+    const initialUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 
     await postForgot({ email }).expect(200);
     const firstCode = sentMessages[0].code;
@@ -291,10 +292,17 @@ describe('Password recovery routes', () => {
     const secondCode = sentMessages[1].code;
 
     await postReset({ email, code: firstCode, password: 'SupersededTry@123' }).expect(400);
+    const afterSuperseded = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(afterSuperseded.password).toBe(initialUser.password);
+    await request(app.getHttpServer()).post(signinPath).send({ email, password: 'Original@123' }).expect(200);
 
     await postReset({ email, code: secondCode, password: 'FirstValidReset@123' }).expect(200);
+    const afterValidReset = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(afterValidReset.password).not.toBe(initialUser.password);
 
     await postReset({ email, code: secondCode, password: 'ReplayTry@123' }).expect(400);
+    const afterReplay = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(afterReplay.password).toBe(afterValidReset.password);
 
     await postForgot({ email }).expect(200);
     const thirdCode = sentMessages[2].code;
@@ -304,6 +312,8 @@ describe('Password recovery routes', () => {
     });
 
     await postReset({ email, code: thirdCode, password: 'ExpiredTry@123' }).expect(400);
+    const afterExpired = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(afterExpired.password).toBe(afterValidReset.password);
 
     await request(app.getHttpServer()).post(signinPath).send({ email, password: 'FirstValidReset@123' }).expect(200);
   });
@@ -395,13 +405,33 @@ describe('Password recovery routes', () => {
 
     try {
       const { email } = await createTestUser('SecretBefore@123');
+      let failedDeliveryCode = '';
+      sendResetCode.mockImplementationOnce(async msg => {
+        failedDeliveryCode = msg.code;
+        throw new Error('SMTP transport failed');
+      });
+
+      await request(app.getHttpServer())
+        .post(forgotPath)
+        .set('X-Forwarded-For', '203.0.113.90')
+        .send({ email })
+        .expect(503);
+
       await request(app.getHttpServer())
         .post(forgotPath)
         .set('X-Forwarded-For', '203.0.113.90')
         .send({ email })
         .expect(200);
       const code = sentMessages[0].code;
+      const wrongCode = code === '654321' ? '123456' : '654321';
+      const rejectedPassword = 'RejectedSecretPassword@321';
       const secretNewPassword = 'UltraSecretPassword@987';
+
+      await request(app.getHttpServer())
+        .post(resetPath)
+        .set('X-Forwarded-For', '203.0.113.90')
+        .send({ email, code: wrongCode, password: rejectedPassword })
+        .expect(400);
 
       await request(app.getHttpServer())
         .post(resetPath)
@@ -410,7 +440,15 @@ describe('Password recovery routes', () => {
         .expect(200);
 
       const combined = logged.join('\n');
+      expect(combined).toContain('password_reset_delivery_failed');
+      expect(combined).toContain('password_reset_requested');
+      expect(combined).toContain('password_reset_rejected');
+      expect(combined).toContain('password_reset_completed');
+      expect(failedDeliveryCode).toMatch(/^\d{6}$/);
+      expect(combined).not.toContain(failedDeliveryCode);
       expect(combined).not.toContain(code);
+      expect(combined).not.toContain(wrongCode);
+      expect(combined).not.toContain(rejectedPassword);
       expect(combined).not.toContain(secretNewPassword);
     } finally {
       logSpy.mockRestore();
