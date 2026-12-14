@@ -96,14 +96,25 @@ function ColorBadge({ hex }: { hex: string }) {
   );
 }
 
-function ProposalPreview({ proposal }: { proposal: Proposal }) {
-  const fields = proposal.kind === 'action_proposal' ? proposal.fields : [
+function proposalFields(proposal: Proposal): Required<ChatRow>[] {
+  return proposal.kind === 'action_proposal' ? proposal.fields : [
     { label: 'Expense', detail: proposal.preview.name },
     { label: 'Amount', detail: formatBrl.format(proposal.preview.amountCents / 100) },
     { label: 'Date', detail: formatDate(new Date(`${proposal.preview.date}T12:00:00Z`), 'UTC') },
     { label: 'Account', detail: proposal.preview.account },
     { label: 'Category', detail: proposal.preview.category ?? 'Uncategorized' },
   ];
+}
+
+function readableFieldDetail(field: ChatRow): string {
+  if (field.label === 'Color' && field.detail && /^#[0-9a-f]{6}$/i.test(field.detail)) {
+    return COLOR_NAMES[field.detail.trim().toUpperCase()] ?? 'Custom color';
+  }
+  return field.detail ?? '';
+}
+
+function ProposalPreview({ proposal }: { proposal: Proposal }) {
+  const fields = proposalFields(proposal);
   return (
     <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 break-words rounded-2xl bg-teal-50 p-4 text-sm text-gray-800'>
       {fields.map(field => (
@@ -429,7 +440,11 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     try {
       await expenseChatService.confirm(proposal.proposalId);
       setProposal(undefined);
-      setEntries(previous => [...previous, { speaker: 'assistant', text: confirmation[proposal.action].done }]);
+      setEntries(previous => [...previous, {
+        speaker: 'assistant',
+        text: confirmation[proposal.action].done,
+        rows: proposalFields(proposal),
+      }]);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.TRANSACTIONS }),
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.BANK_ACCOUNTS }),
@@ -545,7 +560,13 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                     {entry.rows.map((row, rowIndex) => (
                       <li key={rowIndex} className='py-1'>
                         <p className='font-medium'>{row.label}</p>
-                        {row.detail && <p className='text-xs'>{row.detail}</p>}
+                        {row.detail && (
+                          <p className='text-xs'>
+                            {row.label === 'Color' && /^#[0-9a-f]{6}$/i.test(row.detail)
+                              ? <ColorBadge hex={row.detail} />
+                              : row.detail}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -587,9 +608,14 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                     <li key={option.proposalId}>
                       <Button type='button' variant='ghost' className='h-auto w-full justify-start px-4 py-2 text-left text-sm'
                         disabled={!!pending} onClick={() => {
+                          const choiceLabel = option.fields.map(readableFieldDetail).join(' · ');
                           setFollowUp(undefined);
                           setProposal(option);
-                          setEntries(previous => [...previous, { speaker: 'assistant', text: option.message }]);
+                          setEntries(previous => [
+                            ...previous,
+                            { speaker: 'user', text: choiceLabel },
+                            { speaker: 'assistant', text: option.message },
+                          ]);
                         }}>
                         <span className='flex flex-wrap items-center gap-x-1.5 gap-y-0.5'>
                           {option.fields.map((field, index) => (
