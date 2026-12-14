@@ -26,7 +26,7 @@ export class OllamaExpenseExtractor implements ExpenseIntentExtractor {
         { role: 'system', content: expensePrompt(localDate) },
         { role: 'user', content: expenseUserMessage(message, missingField, creationKind, draft) },
       ],
-      options: { temperature: 0 },
+      options: { temperature: 0, num_predict: 1024 },
     });
     return JSON.parse(result.message.content);
   }

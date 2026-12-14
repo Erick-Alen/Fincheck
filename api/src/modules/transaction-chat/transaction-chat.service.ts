@@ -8,18 +8,27 @@ import { calendarFormatter } from 'src/shared/dates/local-calendar';
 import { TransactionType } from '../transactions/entities/Transaction';
 import { TransactionsService } from '../transactions/transactions.service';
 import { categoryLabel, categoryMatchesName, defaultCategories } from '../categories/default-categories';
-import { ChatDraft, ChatMessageDto } from './chat-message.dto';
+import { ChatDraft, ChatMessageDto, QueuedChatStepDto, StepProgressDto } from './chat-message.dto';
 import { resolveExpenseDate } from './expense-date';
-import { ExpenseIntentExtractor, parseExpenseIntent, statedAccountName } from './expense-intent';
+import {
+  ExpenseIntentExtractor,
+  MAX_COMBINED_STEPS,
+  ModelExpenseIntent,
+  parseChatPlan,
+  parseExpenseIntent,
+  statedAccountName,
+} from './expense-intent';
 import { prepareExpenseDeletion } from './prepare-expense-deletion';
 import { ChatActionsService } from './chat-actions.service';
 import { statedAmountCents } from './expense-amount';
 import { accountChangesFromMessage } from './account-intent';
+import { groundChatSteps, mergeAccountReplyIntoQueuedStep } from './multi-step-grounding';
 
 const MINUTE = 60_000;
 const PROPOSAL_TTL = 15 * MINUTE;
 const RECEIPT_TTL = 24 * 60 * MINUTE;
 const MESSAGES_PER_MINUTE = 10;
+const CANCEL_PHRASE_RE = /^(?:cancel|cancelar|desistir|esquecer|deixa\s+pra\s+l[áa]|n[ãa]o\s+quero\s+mais)[.!]?$/i;
 const itemFields = { id: true, name: true } as const;
 
 type NamedItem = { id: string; name: string };
@@ -32,6 +41,25 @@ function candidates(items: NamedItem[], id?: string, name?: string): NamedItem[]
   return normalizedName
     ? items.filter(item => item.name.trim().toLocaleLowerCase('pt-BR') === normalizedName)
     : [];
+}
+
+function attachQueueMetadata<T extends { kind: string }>(
+  reply: T,
+  activeStep: QueuedChatStepDto | undefined,
+  stepProgress?: StepProgressDto,
+  remainingSteps?: QueuedChatStepDto[],
+) {
+  if (!stepProgress || stepProgress.total <= 1 || reply.kind === 'unsupported') {
+    return reply;
+  }
+  const pendingAccountStep =
+    reply.kind === 'notice' && activeStep?.kind === 'create_account' ? activeStep : undefined;
+  return {
+    ...reply,
+    stepProgress,
+    remainingSteps: remainingSteps ?? [],
+    ...(pendingAccountStep ? { pendingAccountStep } : {}),
+  };
 }
 
 @Injectable()
@@ -76,98 +104,219 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
 
   async prepare(userId: string, input: ChatMessageDto) {
     const message = input.message?.trim();
+    if (input.stepProgress && input.stepProgress.current > input.stepProgress.total) {
+      throw new BadRequestException('Invalid stepProgress bounds.');
+    }
+    if (
+      input.stepProgress &&
+      input.remainingSteps &&
+      input.stepProgress.current + input.remainingSteps.length > input.stepProgress.total
+    ) {
+      throw new BadRequestException('remainingSteps exceeds stepProgress total.');
+    }
     if (input.correction && (!input.draft || input.missingField || input.draft.kind === 'create_income')) {
       throw new BadRequestException('Supply the pending expense draft to correct.');
     }
     if (input.deleteExpenseId) {
-      if (message || input.draft || input.missingField) {
+      if (message || input.draft || input.missingField || input.queuedStep) {
         throw new BadRequestException('Select the expense separately.');
       }
-      return prepareExpenseDeletion(this.prisma, userId, input.timeZone, { expenseId: input.deleteExpenseId },
-        new Date(Date.now() + PROPOSAL_TTL));
+      const deletionReply = await prepareExpenseDeletion(
+        this.prisma,
+        userId,
+        input.timeZone,
+        { expenseId: input.deleteExpenseId },
+        new Date(Date.now() + PROPOSAL_TTL),
+      );
+      return attachQueueMetadata(deletionReply, undefined, input.stepProgress, input.remainingSteps);
     }
+
+    if (message && CANCEL_PHRASE_RE.test(message)) {
+      return {
+        kind: 'notice' as const,
+        message: input.stepProgress && input.stepProgress.total > 1 ? 'Canceled remaining actions.' : 'Canceled.',
+      };
+    }
+
+    if (input.queuedStep) {
+      if (input.draft || input.missingField || input.correction) {
+        throw new BadRequestException('Do not combine queuedStep with draft clarifications.');
+      }
+      let stepToRun = input.queuedStep;
+      if (message) {
+        if (input.queuedStep.kind !== 'create_account') {
+          throw new BadRequestException('queuedStep only accepts a message when completing account details.');
+        }
+        let interpreted: ModelExpenseIntent | undefined;
+        if (!input.queuedStep.name && !input.queuedStep.accountName) {
+          this.consumeQuota(userId, Date.now());
+          interpreted = await this.interpret(message, input.timeZone);
+        }
+        stepToRun = mergeAccountReplyIntoQueuedStep(message, input.queuedStep, interpreted);
+      }
+      const stepReply = await this.prepareGroundedStep(userId, input.timeZone, stepToRun);
+      return attachQueueMetadata(stepReply, stepToRun, input.stepProgress, input.remainingSteps);
+    }
+
     let draft: ChatDraft = { ...input.draft };
     if (!message && !(input.draft && (draft.bankAccountId || draft.categoryId))) {
       throw new BadRequestException('Enter a message or select an option.');
     }
 
     if (message) {
-      if (/^(?:cancel|cancelar|desistir|esquecer|deixa\s+pra\s+l[áa]|n[ãa]o\s+quero\s+mais)[.!]?$/i.test(message)) {
-        return { kind: 'notice', message: 'Canceled.' };
-      }
       this.consumeQuota(userId, Date.now());
-      const intent = await this.interpret(message, input.timeZone, input.missingField, input.draft);
-      if (input.missingField && input.draft && intent.kind === (input.draft.kind ?? 'create_expense')) {
-        if (input.missingField !== 'name' && input.draft.name) intent.name = undefined;
-        if (input.missingField !== 'amountCents' && input.draft.amountCents != null) intent.amountCents = undefined;
-        if (input.missingField !== 'dateText' && input.draft.dateText) intent.dateText = undefined;
-        if (input.missingField !== 'accountName' && (input.draft.accountName || input.draft.bankAccountId)) intent.accountName = undefined;
-        if (input.missingField !== 'categoryName' && (input.draft.categoryName || input.draft.categoryId)) intent.categoryName = undefined;
-      }
-      const { name, dateText, categoryName } = intent;
-      const extractedAccountName = intent.accountName;
-      const accountName = statedAccountName(message, extractedAccountName);
-      intent.accountName = accountName;
-      const statedAmounts = statedAmountCents(message, input.missingField === 'amountCents');
-      const amountCents = intent.amountCents && statedAmounts.includes(intent.amountCents)
-        ? intent.amountCents
-        : intent.amountCents && statedAmounts.length === 1
-          ? statedAmounts[0]
-          : undefined;
-      const kind = input.correction && intent.scope === 'single'
-        ? (intent.kind === 'create_expense' || intent.kind === 'update_transaction' ? 'create_expense' : 'unsupported')
-        : intent.kind;
-      if (kind === 'unsupported') {
-        return { kind: 'unsupported', message: 'Try one request about your accounts, transactions, or dashboard.' };
-      }
-      if (kind === 'delete_expense') {
-        return prepareExpenseDeletion(this.prisma, userId, input.timeZone, {
-          draft: { name, amountCents, dateText, accountName, categoryName },
-        }, new Date(Date.now() + PROPOSAL_TTL));
-      }
-      if (kind !== 'create_expense' && kind !== 'create_income') {
-        if (kind === 'create_account' || kind === 'update_account') {
-          Object.assign(intent, accountChangesFromMessage(message, intent));
+
+      const inActiveDraftOrQueue = Boolean(
+        input.missingField || input.correction || input.draft || (input.stepProgress && input.stepProgress.total > 1),
+      );
+      if (!inActiveDraftOrQueue) {
+        const plan = await this.interpretPlan(message, input.timeZone);
+        if (plan.kind === 'too_many_steps') {
+          return {
+            kind: 'notice' as const,
+            message: `You can combine at most ${MAX_COMBINED_STEPS} actions in one message. Split the request into smaller batches.`,
+          };
         }
-        return this.actions.prepare(userId, input.timeZone, intent, new Date(Date.now() + PROPOSAL_TTL));
+        if (plan.kind === 'multiple') {
+          const grounded = groundChatSteps(message, plan.steps);
+          if (grounded.kind === 'unsupported') {
+            return { kind: 'unsupported' as const, message: 'Try one request about your accounts, transactions, or dashboard.' };
+          }
+          const [firstStep, ...restSteps] = grounded.steps;
+          const progress: StepProgressDto = { current: 1, total: grounded.steps.length };
+          const firstReply = await this.prepareGroundedStep(userId, input.timeZone, firstStep);
+          return attachQueueMetadata(firstReply, firstStep, progress, restSteps);
+        }
+        const singleReply = await this.prepareSingleMessageIntent(userId, input, message, draft, plan.step);
+        return attachQueueMetadata(singleReply, undefined, input.stepProgress, input.remainingSteps);
       }
-      if (input.draft && (draft.kind ?? 'create_expense') !== kind) draft = {};
-      if (kind === 'create_income') draft.kind = kind;
-      const sameLabel = (left?: string | null, right?: string | null) => Boolean(left && right &&
-        left.trim().localeCompare(right.trim(), 'pt-BR', { sensitivity: 'base' }) === 0);
-      const category = categoryName ?? draft.categoryName;
-      const nameIsCategory = sameLabel(name, category) || Boolean(name && category && defaultCategories.some(item =>
-        categoryMatchesName(item, name) && categoryMatchesName(item, category)));
-      const categoryHint = message.replace(/(\d),(?=\d)/g, '$1.').split(/,|\b(?:categoria|category)\b/i).slice(1).join(' ');
-      const ambiguousName = input.missingField !== 'name' &&
-        (sameLabel(name, extractedAccountName ?? draft.accountName) ||
-          (kind === 'create_expense' && nameIsCategory && Boolean(statedAccountName(categoryHint, name))));
-      draft.name = ambiguousName ? draft.name : name ?? draft.name;
-      draft.amountCents = amountCents ?? draft.amountCents;
-      draft.dateText = dateText ?? draft.dateText;
-      if (accountName) {
-        draft.accountName = accountName;
-        delete draft.bankAccountId;
-      }
-      if (categoryName) {
-        draft.categoryName = categoryName;
-        delete draft.categoryId;
-      }
+
+      const intent = await this.interpret(message, input.timeZone, input.missingField, input.draft);
+      const reply = await this.prepareSingleMessageIntent(userId, input, message, draft, intent);
+      return attachQueueMetadata(reply, undefined, input.stepProgress, input.remainingSteps);
     }
 
+    const draftReply = await this.resolveTransactionDraft(userId, input.timeZone, draft);
+    return attachQueueMetadata(draftReply, undefined, input.stepProgress, input.remainingSteps);
+  }
+
+  private async prepareGroundedStep(userId: string, timeZone: string, step: QueuedChatStepDto) {
+    const intent: ModelExpenseIntent = { ...step, scope: 'single' };
+    if (step.kind === 'unsupported') {
+      return { kind: 'unsupported' as const, message: 'Try one request about your accounts, transactions, or dashboard.' };
+    }
+    if (step.kind === 'delete_expense') {
+      return prepareExpenseDeletion(
+        this.prisma,
+        userId,
+        timeZone,
+        {
+          draft: {
+            name: step.name,
+            amountCents: step.amountCents ?? undefined,
+            dateText: step.dateText,
+            accountName: step.accountName,
+            categoryName: step.categoryName,
+          },
+        },
+        new Date(Date.now() + PROPOSAL_TTL),
+      );
+    }
+    if (step.kind !== 'create_expense' && step.kind !== 'create_income') {
+      return this.actions.prepare(userId, timeZone, intent, new Date(Date.now() + PROPOSAL_TTL));
+    }
+    const draft: ChatDraft = {
+      ...(step.kind === 'create_income' ? { kind: 'create_income' as const } : {}),
+      name: step.name ?? undefined,
+      amountCents: step.amountCents ?? undefined,
+      dateText: step.dateText ?? undefined,
+      accountName: step.accountName ?? undefined,
+      categoryName: step.categoryName ?? undefined,
+    };
+    return this.resolveTransactionDraft(userId, timeZone, draft);
+  }
+
+  private async prepareSingleMessageIntent(
+    userId: string,
+    input: ChatMessageDto,
+    message: string,
+    initialDraft: ChatDraft,
+    intent: ModelExpenseIntent,
+  ) {
+    let draft = initialDraft;
+    if (input.missingField && input.draft && intent.kind === (input.draft.kind ?? 'create_expense')) {
+      if (input.missingField !== 'name' && input.draft.name) intent.name = undefined;
+      if (input.missingField !== 'amountCents' && input.draft.amountCents != null) intent.amountCents = undefined;
+      if (input.missingField !== 'dateText' && input.draft.dateText) intent.dateText = undefined;
+      if (input.missingField !== 'accountName' && (input.draft.accountName || input.draft.bankAccountId)) intent.accountName = undefined;
+      if (input.missingField !== 'categoryName' && (input.draft.categoryName || input.draft.categoryId)) intent.categoryName = undefined;
+    }
+    const { name, dateText, categoryName } = intent;
+    const extractedAccountName = intent.accountName;
+    const accountName = statedAccountName(message, extractedAccountName);
+    intent.accountName = accountName;
+    const statedAmounts = statedAmountCents(message, input.missingField === 'amountCents');
+    const amountCents = intent.amountCents && statedAmounts.includes(intent.amountCents)
+      ? intent.amountCents
+      : intent.amountCents && statedAmounts.length === 1
+        ? statedAmounts[0]
+        : undefined;
+    const kind = input.correction && intent.scope === 'single'
+      ? (intent.kind === 'create_expense' || intent.kind === 'update_transaction' ? 'create_expense' : 'unsupported')
+      : intent.kind;
+    if (kind === 'unsupported') {
+      return { kind: 'unsupported' as const, message: 'Try one request about your accounts, transactions, or dashboard.' };
+    }
+    if (kind === 'delete_expense') {
+      return prepareExpenseDeletion(this.prisma, userId, input.timeZone, {
+        draft: { name, amountCents, dateText, accountName, categoryName },
+      }, new Date(Date.now() + PROPOSAL_TTL));
+    }
+    if (kind !== 'create_expense' && kind !== 'create_income') {
+      if (kind === 'create_account' || kind === 'update_account') {
+        Object.assign(intent, accountChangesFromMessage(message, intent));
+      }
+      return this.actions.prepare(userId, input.timeZone, intent, new Date(Date.now() + PROPOSAL_TTL));
+    }
+    if (input.draft && (draft.kind ?? 'create_expense') !== kind) draft = {};
+    if (kind === 'create_income') draft.kind = kind;
+    const sameLabel = (left?: string | null, right?: string | null) => Boolean(left && right &&
+      left.trim().localeCompare(right.trim(), 'pt-BR', { sensitivity: 'base' }) === 0);
+    const category = categoryName ?? draft.categoryName;
+    const nameIsCategory = sameLabel(name, category) || Boolean(name && category && defaultCategories.some(item =>
+      categoryMatchesName(item, name) && categoryMatchesName(item, category)));
+    const categoryHint = message.replace(/(\d),(?=\d)/g, '$1.').split(/,|\b(?:categoria|category)\b/i).slice(1).join(' ');
+    const ambiguousName = input.missingField !== 'name' &&
+      (sameLabel(name, extractedAccountName ?? draft.accountName) ||
+        (kind === 'create_expense' && nameIsCategory && Boolean(statedAccountName(categoryHint, name))));
+    draft.name = ambiguousName ? draft.name : name ?? draft.name;
+    draft.amountCents = amountCents ?? draft.amountCents;
+    draft.dateText = dateText ?? draft.dateText;
+    if (accountName) {
+      draft.accountName = accountName;
+      delete draft.bankAccountId;
+    }
+    if (categoryName) {
+      draft.categoryName = categoryName;
+      delete draft.categoryId;
+    }
+    return this.resolveTransactionDraft(userId, input.timeZone, draft);
+  }
+
+  private async resolveTransactionDraft(userId: string, timeZone: string, draft: ChatDraft) {
     const name = draft.name?.trim();
     if (!name) {
-      return { kind: 'clarification', draft, field: 'name', message: draft.kind === 'create_income' ? 'What was this income for?' : 'What did you pay for?' };
+      return { kind: 'clarification' as const, draft, field: 'name' as const, message: draft.kind === 'create_income' ? 'What was this income for?' : 'What did you pay for?' };
     }
     if (!draft.amountCents) {
-      return { kind: 'clarification', draft, field: 'amountCents', message: draft.kind === 'create_income' ? 'How much did you receive in BRL?' : 'How much did you spend in BRL?' };
+      return { kind: 'clarification' as const, draft, field: 'amountCents' as const, message: draft.kind === 'create_income' ? 'How much did you receive in BRL?' : 'How much did you spend in BRL?' };
     }
-    const date = resolveExpenseDate(draft.dateText, input.timeZone, new Date());
+    const date = resolveExpenseDate(draft.dateText, timeZone, new Date());
     if (!date) {
-      return { kind: 'clarification', draft, field: 'dateText', message: draft.kind === 'create_income' ? 'When did you receive this income?' : 'When was the expense?' };
+      return { kind: 'clarification' as const, draft, field: 'dateText' as const, message: draft.kind === 'create_income' ? 'When did you receive this income?' : 'When was the expense?' };
     }
     const displayDate = new Intl.DateTimeFormat('en-CA', {
-      timeZone: input.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(date);
     draft.dateText = displayDate;
     const [accounts, categories] = await Promise.all([
@@ -181,17 +330,17 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       : candidates(accounts, draft.bankAccountId, draft.accountName);
     if (accountMatches.length !== 1) {
       return {
-        kind: 'clarification', draft, field: 'accountName',
+        kind: 'clarification' as const, draft, field: 'accountName' as const,
         message: accounts.length ? 'Which account should I use?' : 'Create an account to continue with this expense.',
         options: accountMatches.length ? accountMatches : accounts,
-        ...(accounts.length === 0 ? { action: 'create_account' } : {}),
+        ...(accounts.length === 0 ? { action: 'create_account' as const } : {}),
       };
     }
     const account = accountMatches[0];
     draft.bankAccountId = account.id;
 
     if (draft.kind === 'create_income') {
-      return this.actions.prepare(userId, input.timeZone, {
+      return this.actions.prepare(userId, timeZone, {
         kind: 'create_income', scope: 'single', name, amountCents: draft.amountCents,
         dateText: displayDate, accountName: account.name, categoryName: draft.categoryName,
       }, new Date(Date.now() + PROPOSAL_TTL));
@@ -202,7 +351,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       : categories.filter(category => categoryMatchesName(category, draft.categoryName));
     if (categoryMatches.length !== 1) {
       return {
-        kind: 'clarification', draft, field: 'categoryName',
+        kind: 'clarification' as const, draft, field: 'categoryName' as const,
         message: 'Which category fits this expense?',
         options: (categoryMatches.length ? categoryMatches : categories)
           .map(category => ({ id: category.id, name: categoryLabel(category) })),
@@ -219,7 +368,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       },
     });
     return {
-      kind: 'proposal',
+      kind: 'proposal' as const,
       action: proposal.action,
       proposalId: proposal.id,
       preview: {
@@ -330,6 +479,15 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     try {
       const localDate = calendarFormatter(timeZone).format(new Date());
       return parseExpenseIntent(await this.extractor.extract({ message, missingField, localDate, creationKind: draft?.kind, draft }));
+    } catch {
+      throw new ServiceUnavailableException('Could not interpret the message. Try again.');
+    }
+  }
+
+  private async interpretPlan(message: string, timeZone: string) {
+    try {
+      const localDate = calendarFormatter(timeZone).format(new Date());
+      return parseChatPlan(await this.extractor.extract({ message, localDate }));
     } catch {
       throw new ServiceUnavailableException('Could not interpret the message. Try again.');
     }
