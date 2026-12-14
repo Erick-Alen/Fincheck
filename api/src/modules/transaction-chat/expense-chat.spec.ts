@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from 'src/shared/database/prisma.service';
+import { makeWebmClip } from '../../../test/audio-fixtures';
 import { createIntegrationApp } from '../../../test/create-integration-app';
 import { configuredExpenseExtractor } from './expense-model.provider';
+import { SpeechTranscriber } from './speech-transcriber';
 import { TransactionChatService } from './transaction-chat.service';
 
 const messages = '/transaction-chat/messages';
@@ -31,6 +33,7 @@ describe('Expense chat', () => {
   let token: string;
   let otherToken: string;
   const extract = vi.fn();
+  const transcribe = vi.fn<SpeechTranscriber['transcribe']>();
   let close: () => Promise<void>;
 
   function prepare(input = example) {
@@ -77,11 +80,12 @@ describe('Expense chat', () => {
   }
 
   beforeAll(async () => {
-    ({ app, prisma, close } = await createIntegrationApp({ extract }));
+    ({ app, prisma, close } = await createIntegrationApp({ extract }, { enabled: true, providerName: 'test', transcribe }));
   });
 
   beforeEach(async () => {
     extract.mockReset().mockResolvedValue(intent);
+    transcribe.mockReset().mockResolvedValue('Gastei 45 reais e 90 centavos no almoço em 02/12/2026 na carteira, alimentação.');
 
     async function seed() {
       const id = randomUUID();
@@ -794,5 +798,37 @@ describe('Expense chat', () => {
     }
     const retained = await prisma.expenseChatProposal.findMany({ where: { userId }, select: { id: true } });
     expect(retained.map(proposal => proposal.id).sort()).toEqual([current, currentReceipt].sort());
+  });
+
+  it('requires confirmation for a dictated expense', async () => {
+    const clip = makeWebmClip({ seconds: 1 });
+    const dictated = await request(app.getHttpServer())
+      .post('/transaction-chat/transcriptions')
+      .set('Authorization', token)
+      .attach('audio', clip, { filename: 'dictation.webm', contentType: 'audio/webm' })
+      .expect(200);
+
+    expect(dictated.body).toEqual({
+      text: 'Gastei 45 reais e 90 centavos no almoço em 02/12/2026 na carteira, alimentação.',
+    });
+    expect(await transactions()).toHaveLength(0);
+    expect(await prisma.expenseChatProposal.count({ where: { userId } })).toBe(0);
+
+    const prepared = await prepare({ message: dictated.body.text, timeZone }).expect(200);
+    expect(prepared.body).toMatchObject({
+      kind: 'proposal',
+      action: 'CREATE_EXPENSE',
+      preview: { name: 'Almoço', amountCents: 4590, date: '2026-12-02', account: 'Carteira', category: 'Food' },
+    });
+    expect(await transactions()).toHaveLength(0);
+    const beforeConfirmAccounts = await request(app.getHttpServer()).get('/bank-accounts').set('Authorization', token).expect(200);
+    expect(beforeConfirmAccounts.body[0].currentBalance).toBe(100);
+
+    await confirm(prepared.body.proposalId).expect(200);
+    const saved = await transactions();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ name: 'Almoço', value: 45.9, type: 'OUTCOME' });
+    const afterConfirmAccounts = await request(app.getHttpServer()).get('/bank-accounts').set('Authorization', token).expect(200);
+    expect(afterConfirmAccounts.body[0].currentBalance).toBe(54.1);
   });
 });

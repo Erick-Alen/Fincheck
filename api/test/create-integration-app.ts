@@ -1,13 +1,17 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ExpenseIntentExtractor } from 'src/modules/transaction-chat/expense-intent';
+import { SpeechTranscriber } from 'src/modules/transaction-chat/speech-transcriber';
 import { PrismaService } from 'src/shared/database/prisma.service';
 
-export async function createIntegrationApp(extractor: ExpenseIntentExtractor = {
-  async extract() {
-    throw new Error('Model inference is disabled in this test');
+export async function createIntegrationApp(
+  extractor: ExpenseIntentExtractor = {
+    async extract() {
+      throw new Error('Model inference is disabled in this test');
+    },
   },
-}) {
+  transcriber?: SpeechTranscriber,
+) {
   const databaseUrl = process.env.TEST_DATABASE_URL;
   if (!databaseUrl || new URL(databaseUrl).searchParams.get('schema') !== 'expense_chat_test') {
     throw new Error('Set TEST_DATABASE_URL to a disposable PostgreSQL database using schema expense_chat_test.');
@@ -36,9 +40,12 @@ export async function createIntegrationApp(extractor: ExpenseIntentExtractor = {
 
   try {
     const { AppModule } = await import('src/app.module');
-    const module = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(ExpenseIntentExtractor).useValue(extractor)
-      .compile();
+    let builder = Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ExpenseIntentExtractor).useValue(extractor);
+    if (transcriber) {
+      builder = builder.overrideProvider(SpeechTranscriber).useValue(transcriber);
+    }
+    const module = await builder.compile();
     app = module.createNestApplication();
     prisma = app.get(PrismaService);
     app.useGlobalPipes(new ValidationPipe());
