@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
@@ -40,6 +40,7 @@ const income: Transaction = {
 };
 
 const messagePath = '/transaction-chat/messages';
+const transcriptionPath = '/transaction-chat/transcriptions';
 const confirmPath = '/transaction-chat/proposals/expense-proposal/confirm';
 const message = 'Gastei R$ 45,90 no almoço ontem';
 const draft = { name: 'Almoço', amountCents: 4590, dateText: '2026-12-02' };
@@ -155,9 +156,13 @@ async function renderApp({
 
 let restore: (() => void) | undefined;
 
-afterEach(() => {
+function resetRenderedApp() {
   restore?.();
   restore = undefined;
+}
+
+afterEach(() => {
+  resetRenderedApp();
 });
 
 async function openChat(user: ReturnType<typeof userEvent.setup>) {
@@ -544,6 +549,464 @@ describe('Fincheck chat', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create a transaction or account' })).not.toBeInTheDocument();
+  });
+
+  function installMockAudioCapture({
+    supportedTypes = ['audio/webm;codecs=opus', 'audio/webm'],
+    getUserMediaImpl,
+    chunks = [new Blob(['speech-bytes'], { type: 'audio/webm' })],
+    failOnStart = false,
+  }: {
+    supportedTypes?: string[];
+    getUserMediaImpl?: () => Promise<MediaStream>;
+    chunks?: Blob[];
+    failOnStart?: boolean;
+  } = {}) {
+    const originalMediaDevices = navigator.mediaDevices;
+    const originalMediaRecorder = globalThis.MediaRecorder;
+    const tracks: { stop: ReturnType<typeof vi.fn>; kind: string }[] = [];
+    const recorders: FakeMediaRecorder[] = [];
+
+    class FakeMediaRecorder extends EventTarget {
+      static isTypeSupported = vi.fn((mime: string) => supportedTypes.includes(mime));
+
+      state: RecordingState = 'inactive';
+      mimeType: string;
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+
+      constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+        super();
+        this.mimeType = options?.mimeType || supportedTypes[0] || 'audio/webm';
+        recorders.push(this);
+      }
+
+      start() {
+        this.state = 'recording';
+        if (failOnStart) {
+          queueMicrotask(() => {
+            const errEvent = new Event('error');
+            this.onerror?.(errEvent);
+            this.dispatchEvent(errEvent);
+          });
+        }
+      }
+
+      stop() {
+        if (this.state === 'inactive') return;
+        this.state = 'inactive';
+        for (const chunk of chunks) {
+          this.ondataavailable?.({ data: chunk });
+        }
+        this.onstop?.();
+      }
+    }
+
+    const getUserMedia = vi.fn(async () => {
+      if (getUserMediaImpl) {
+        return getUserMediaImpl();
+      }
+      const track = { stop: vi.fn(), kind: 'audio' };
+      tracks.push(track);
+      return { getTracks: () => [track] } as unknown as MediaStream;
+    });
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    Object.defineProperty(globalThis, 'MediaRecorder', {
+      configurable: true,
+      value: FakeMediaRecorder,
+    });
+
+    const cleanupAudio = () => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+      Object.defineProperty(globalThis, 'MediaRecorder', {
+        configurable: true,
+        value: originalMediaRecorder,
+      });
+    };
+
+    return { getUserMedia, tracks, recorders, cleanupAudio };
+  }
+
+  it('shows the microphone in every idle composer', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      const handleChat = vi.fn<AxiosAdapter>()
+        .mockImplementationOnce(async config => reply(config, clarification))
+        .mockImplementationOnce(async config => reply(config, proposal));
+      const { user } = await renderApp({ handleChat });
+      const { dialog, composer, send } = await openChat(user);
+
+      // 1. New request composer (empty and with typed text)
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+      await user.type(composer, 'Gastei R$ 45,90');
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+
+      // 2. Clarification composer (empty and with typed text)
+      await user.click(send);
+      expect(await dialog.findByText('Which account should I use?')).toBeVisible();
+      const clarificationInput = dialog.getByRole('textbox', { name: 'Describe your request' });
+      expect(clarificationInput).toHaveValue('');
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+      await user.type(clarificationInput, 'Carteira');
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+
+      // 3. Expense preview correction composer (empty and with typed text)
+      await user.click(dialog.getByRole('button', { name: 'Send' }));
+      expect(await dialog.findByRole('button', { name: 'Confirm' })).toBeEnabled();
+      const correctionInput = dialog.getByPlaceholderText('Describe a correction');
+      expect(correctionInput).toHaveValue('');
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+      await user.type(correctionInput, 'Na verdade foram 50');
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('enters recording after permission', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      const { user } = await renderApp();
+      const { dialog } = await openChat(user);
+
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+
+      expect(audio.getUserMedia).toHaveBeenCalledWith({ audio: true });
+      expect(await dialog.findByRole('status')).toHaveTextContent(/Recording/i);
+      expect(dialog.getByRole('button', { name: 'Stop' })).toBeEnabled();
+      expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('stops and uploads one clip', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      const uploads: FormData[] = [];
+      const handleChat = vi.fn<AxiosAdapter>(async config => {
+        if (config.url === transcriptionPath) {
+          uploads.push(config.data as FormData);
+          return reply(config, { text: 'Gastei 30 reais no café' });
+        }
+        return reply(config, proposal);
+      });
+      const { user } = await renderApp({ handleChat });
+      const { dialog } = await openChat(user);
+
+      // Case 1: manual Stop
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      expect(await dialog.findByRole('button', { name: 'Stop' })).toBeEnabled();
+      await user.click(dialog.getByRole('button', { name: 'Stop' }));
+
+      await waitFor(() => expect(uploads).toHaveLength(1));
+      expect(audio.tracks[0].stop).toHaveBeenCalledTimes(1);
+      expect(uploads[0].get('audio')).toBeInstanceOf(Blob);
+
+      // Case 2: reaching the 30-second recording limit
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+        expect(await dialog.findByRole('button', { name: 'Stop' })).toBeEnabled();
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        await waitFor(() => expect(uploads).toHaveLength(2));
+        expect(audio.tracks[1].stop).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('appends a transcript to the draft', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      const transcripts = ['Gastei R$ 30,00', 'na Carteira', '123456789'];
+      const handleChat = vi.fn<AxiosAdapter>(async config => {
+        if (config.url === transcriptionPath) {
+          return reply(config, { text: transcripts.shift() ?? '' });
+        }
+        return reply(config, proposal);
+      });
+      const { user } = await renderApp({ handleChat });
+      const { dialog, composer } = await openChat(user);
+
+      // Empty field receives transcript
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(composer).toHaveValue('Gastei R$ 30,00'));
+
+      // Existing text gets one space separator
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(composer).toHaveValue('Gastei R$ 30,00 na Carteira'));
+
+      // Exactly 1,000 combined characters fit (990 + 1 space + 9 = 1000)
+      fireEvent.change(composer, { target: { value: 'a'.repeat(990) } });
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect((composer as HTMLInputElement).value).toHaveLength(1000));
+      expect(composer).toHaveValue(`${'a'.repeat(990)} 123456789`);
+      expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('sends only after the user submits', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      const handleChat = vi.fn<AxiosAdapter>(async config => {
+        if (config.url === transcriptionPath) {
+          return reply(config, { text: 'Gastei R$ 40,00 no almoço' });
+        }
+        return reply(config, clarification);
+      });
+      const { user } = await renderApp({ handleChat });
+      const { dialog, composer, send } = await openChat(user);
+
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(composer).toHaveValue('Gastei R$ 40,00 no almoço'));
+
+      expect(handleChat.mock.calls.filter(([req]) => req.url === messagePath)).toHaveLength(0);
+
+      // Edit and submit via Send button
+      await user.clear(composer);
+      await user.type(composer, 'Gastei R$ 45,90 no almoço');
+      await user.click(send);
+      await waitFor(() =>
+        expect(handleChat.mock.calls.filter(([req]) => req.url === messagePath)).toHaveLength(1),
+      );
+      expect(JSON.parse(handleChat.mock.calls[1][0].data).message).toBe('Gastei R$ 45,90 no almoço');
+
+      // Dictate again, edit, and submit via Enter key
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(composer).toHaveValue('Gastei R$ 40,00 no almoço'));
+      await user.clear(composer);
+      await user.type(composer, 'Carteira principal{Enter}');
+      await waitFor(() =>
+        expect(handleChat.mock.calls.filter(([req]) => req.url === messagePath)).toHaveLength(2),
+      );
+      expect(JSON.parse(handleChat.mock.calls[3][0].data).message).toBe('Carteira principal');
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('drops an abandoned recording or response', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      const resolvers: ((text: string) => void)[] = [];
+      const handleChat = vi.fn<AxiosAdapter>(async config => {
+        if (config.url === transcriptionPath) {
+          return new Promise<AxiosResponse>(resolve => {
+            resolvers.push(text => resolve(reply(config, { text })));
+          });
+        }
+        return reply(config, { kind: 'ui_action', action: 'sign_out', message: 'Sign out' });
+      });
+      const { user } = await renderApp({ handleChat });
+      let chat = await openChat(user);
+      await user.type(chat.composer, 'Inicial');
+
+      // 1. Cancel during recording
+      await user.click(chat.dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await chat.dialog.findByRole('button', { name: 'Cancel' }));
+      expect(audio.tracks[0].stop).toHaveBeenCalledTimes(1);
+      expect(resolvers).toHaveLength(0);
+      expect(chat.composer).toHaveValue('Inicial');
+
+      // 2. Close dialog during recording
+      await user.click(chat.dialog.getByRole('button', { name: 'Start dictation' }));
+      expect(await chat.dialog.findByRole('button', { name: 'Stop' })).toBeEnabled();
+      await user.click(chat.dialog.getByRole('button', { name: 'Close chat' }));
+      expect(audio.tracks[1].stop).toHaveBeenCalledTimes(1);
+      expect(resolvers).toHaveLength(0);
+
+      chat = await openChat(user);
+      expect(chat.composer).toHaveValue('Inicial');
+
+      // 3. Cancel during transcription
+      await user.click(chat.dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await chat.dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(resolvers).toHaveLength(1));
+      await user.click(chat.dialog.getByRole('button', { name: 'Cancel' }));
+      resolvers[0]('Texto atrasado cancelado');
+      await new Promise(r => setTimeout(r, 20));
+      expect(chat.composer).toHaveValue('Inicial');
+
+      // 4. Close dialog during transcription and ignore late result on reopen
+      await user.click(chat.dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await chat.dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(resolvers).toHaveLength(2));
+      await user.click(chat.dialog.getByRole('button', { name: 'Close chat' }));
+      resolvers[1]('Texto atrasado fechado');
+      await new Promise(r => setTimeout(r, 20));
+      chat = await openChat(user);
+      expect(chat.composer).toHaveValue('Inicial');
+
+      // 5. Confirm sign-out while the microphone is still recording.
+      await user.clear(chat.composer);
+      await user.type(chat.composer, 'Sair da conta');
+      await user.click(chat.send);
+      const signOutDuringRecording = await chat.dialog.findByRole('button', { name: 'Sign out' });
+      await user.click(chat.dialog.getByRole('button', { name: 'Start dictation' }));
+      expect(await chat.dialog.findByRole('status')).toHaveTextContent('Recording');
+      expect(audio.tracks[4].stop).not.toHaveBeenCalled();
+      await user.click(signOutDuringRecording);
+      expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+      expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+      expect(audio.tracks[4].stop).toHaveBeenCalledTimes(1);
+      expect(resolvers).toHaveLength(2);
+
+      // 6. Confirm sign-out while transcription is pending, then reopen in a new session.
+      resetRenderedApp();
+      const secondApp = await renderApp({ handleChat });
+      const secondChat = await openChat(secondApp.user);
+      await secondApp.user.type(secondChat.composer, 'Sair da conta');
+      await secondApp.user.click(secondChat.send);
+      const signOutBtn = await secondChat.dialog.findByRole('button', { name: 'Sign out' });
+      await secondApp.user.click(secondChat.dialog.getByRole('button', { name: 'Start dictation' }));
+      await secondApp.user.click(await secondChat.dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(resolvers).toHaveLength(3));
+      expect(audio.tracks[5].stop).toHaveBeenCalledTimes(1);
+      await secondApp.user.click(signOutBtn);
+      expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+      expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+      expect(handleChat.mock.calls.filter(([config]) => config.url === transcriptionPath)[2][0].signal?.aborted).toBe(true);
+
+      resetRenderedApp();
+      const nextApp = await renderApp({ handleChat });
+      const nextChat = await openChat(nextApp.user);
+      await act(async () => resolvers[2]('Texto após logout'));
+      expect(nextChat.composer).toHaveValue('');
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('preserves text on dictation failure', async () => {
+    // 1. Denied permission
+    let audio = installMockAudioCapture({
+      getUserMediaImpl: async () => {
+        throw new DOMException('Permission denied', 'NotAllowedError');
+      },
+    });
+    try {
+      const { user } = await renderApp();
+      const { dialog, composer } = await openChat(user);
+      await user.type(composer, 'Texto existente');
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/permission|denied|microphone/i);
+      expect(composer).toHaveValue('Texto existente');
+      expect(composer).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+      resetRenderedApp();
+    }
+
+    // 2. Unavailable recording format
+    audio = installMockAudioCapture({ supportedTypes: [] });
+    try {
+      const { user } = await renderApp();
+      const { dialog, composer } = await openChat(user);
+      await user.type(composer, 'Texto formato');
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/not supported|format/i);
+      expect(composer).toHaveValue('Texto formato');
+      expect(composer).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+      resetRenderedApp();
+    }
+
+    // 3. Microphone recorder error
+    audio = installMockAudioCapture({ failOnStart: true });
+    try {
+      const { user } = await renderApp();
+      const { dialog, composer } = await openChat(user);
+      await user.type(composer, 'Texto erro mic');
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/microphone|record/i);
+      expect(audio.tracks[0].stop).toHaveBeenCalledTimes(1);
+      expect(composer).toHaveValue('Texto erro mic');
+      expect(composer).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+      resetRenderedApp();
+    }
+
+    // 4. Upload error & 5. 1,001 combined characters
+    audio = installMockAudioCapture();
+    try {
+      const handleChat = vi.fn<AxiosAdapter>()
+        .mockImplementationOnce(async config => reply(config, {}, 503))
+        .mockImplementationOnce(async config => reply(config, { text: '12345' }));
+      const { user } = await renderApp({ handleChat });
+      const { dialog, composer } = await openChat(user);
+      await user.type(composer, 'Texto upload');
+
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/transcribe|try again/i);
+      expect(composer).toHaveValue('Texto upload');
+      expect(composer).toBeEnabled();
+
+      // 1,001 combined characters (995 + 1 space + 5 = 1001)
+      const prior995 = 'b'.repeat(995);
+      fireEvent.change(composer, { target: { value: prior995 } });
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      expect(await dialog.findByRole('alert')).toHaveTextContent(/1,000|limit|character/i);
+      expect(composer).toHaveValue(prior995);
+      expect(composer).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
+  it('prevents overlapping dictation', async () => {
+    const audio = installMockAudioCapture();
+    try {
+      let resolveUpload!: (res: AxiosResponse) => void;
+      const handleChat = vi.fn<AxiosAdapter>(async config => {
+        if (config.url === transcriptionPath) {
+          return new Promise<AxiosResponse>(resolve => {
+            resolveUpload = () => resolve(reply(config, { text: 'Almoço de hoje' }));
+          });
+        }
+        return reply(config, proposal);
+      });
+      const { user } = await renderApp({ handleChat });
+      const { dialog, composer } = await openChat(user);
+
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+
+      expect(await dialog.findByRole('status')).toHaveTextContent('Transcribing…');
+      const startBtn = dialog.getByRole('button', { name: 'Start dictation' });
+      expect(startBtn).toBeDisabled();
+      await user.click(startBtn);
+      expect(audio.getUserMedia).toHaveBeenCalledTimes(1);
+
+      resolveUpload(undefined as unknown as AxiosResponse);
+      await waitFor(() => expect(composer).toHaveValue('Almoço de hoje'));
+      expect(dialog.getByRole('button', { name: 'Start dictation' })).toBeEnabled();
+    } finally {
+      audio.cleanupAudio();
+    }
   });
 });
 
