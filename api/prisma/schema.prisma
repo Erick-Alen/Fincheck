@@ -20,6 +20,7 @@ model User {
   categories   Category[]
   transactions Transaction[]
   expenseChatProposals ExpenseChatProposal[]
+  passwordResetCodes PasswordResetCode[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -123,4 +124,19 @@ model ExpenseChatProposal {
   @@index([expiresAt])
   @@index([receiptExpiresAt])
   @@map("expense_chat_proposals")
+}
+
+model PasswordResetCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consumedAt])
+  @@index([expiresAt])
+  @@map("password_reset_codes")
 }
