@@ -1,11 +1,26 @@
-import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, ParseUUIDPipe, Post, Req, Res, ValidationPipe } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
 import { ChatMessageDto } from './chat-message.dto';
+import { ChatTranscriptionService } from './chat-transcription.service';
 import { TransactionChatService } from './transaction-chat.service';
 
 @Controller('transaction-chat')
 export class TransactionChatController {
-  constructor(private readonly chat: TransactionChatService) {}
+  constructor(
+    private readonly chat: TransactionChatService,
+    private readonly transcriptions: ChatTranscriptionService,
+  ) {}
+
+  @Post('transcriptions')
+  @HttpCode(200)
+  transcribe(
+    @ActiveUserId() userId: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.transcriptions.transcribe(userId, req, res);
+  }
 
   @Post('messages')
   @HttpCode(200)
