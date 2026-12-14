@@ -127,7 +127,11 @@ export function parseExpenseIntent(output: unknown): ModelExpenseIntent {
   if (output === null || typeof output !== 'object' || Array.isArray(output)) {
     throw new Error('Expected an expense intent object');
   }
-  const intent = plainToInstance(ModelExpenseIntent, output);
+  const normalized: Record<string, unknown> = { ...(output as Record<string, unknown>) };
+  if (typeof normalized.color === 'string' && /^[0-9a-f]{6}$/i.test(normalized.color.trim())) {
+    normalized.color = `#${normalized.color.trim()}`;
+  }
+  const intent = plainToInstance(ModelExpenseIntent, normalized);
   if (validateSync(intent, { whitelist: true, forbidNonWhitelisted: true }).length) {
     throw new Error('Invalid expense intent');
   }

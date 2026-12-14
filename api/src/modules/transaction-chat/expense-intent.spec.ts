@@ -23,6 +23,13 @@ describe('Whole-request interpretation', () => {
     }).kind).toBe('update_transaction');
   });
 
+  it('normalizes a 6-digit hex color without a leading hash', () => {
+    expect(parseExpenseIntent({
+      scope: 'single', kind: 'create_account',
+      name: 'Mercado Pago', accountType: 'CASH', openingCents: 605546, color: 'FFFF00',
+    }).color).toBe('#FFFF00');
+  });
+
   it.each([
     {},
     { kind: 'create_expense' },
