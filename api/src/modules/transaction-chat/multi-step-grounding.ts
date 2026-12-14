@@ -11,7 +11,9 @@ const ANAPHORIC_ACCOUNT_RE =
   /\b(?:dali|nela|nele|nessa\s+conta|nesta\s+conta|na\s+mesma(?:\s+conta)?|dela|dele|ali|from\s+it|in\s+it|on\s+it|into\s+it|that\s+account|same\s+account|there)\b/i;
 
 const ACTION_LEAD =
-  '(?:crie|cria|criei|anote|anota|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\\s+much|what)\\b';
+  '(?:crie|cria|criei|criar|cadastre|cadastra|anote|anota|anotar|tire|tira|tirar|lance|lan[çc]a|lan[çc]ar|registre|registra|registrar|paguei|pague|pagar|gastei|gaste|gastar|comprei|compre|comprar|pedi|pe[çc]a|pedir|recebi|receba|receber|ganhei|adicione|adiciona|adicionar|apague|apaga|apagar|exclua|exclui|excluir|remova|remove|remover|edite|edita|editar|altere|altera|alterar|mude|muda|mudar|atualize|atualiza|renomeie|renomeia|liste|listar|mostre|mostrar|exiba|exibe|esconda|esconde|oculte|oculta|abra|abre|abrir|qual|quanto|quais|quantos|quantas|create|created|add|added|record|recorded|log|logged|spend|spent|pay|paid|buy|bought|order|ordered|receive|received|earn|earned|delete|deleted|remove|removed|update|updated|edit|edited|change|changed|rename|renamed|list|show|hide|open|how\\s+much|how\\s+many|what|which)\\b';
+
+const CLAUSE_HAS_ACTION_RE = new RegExp(`\\b${ACTION_LEAD}`, 'iu');
 
 const CLAUSE_SPLIT_RE = new RegExp(
   `\\s*(?:` +
@@ -23,9 +25,192 @@ const CLAUSE_SPLIT_RE = new RegExp(
   'iu',
 );
 
-function resolveClauses(message: string, expectedCount: number): string[] | undefined {
-  const clauses = message.split(CLAUSE_SPLIT_RE).map(part => part.trim()).filter(Boolean);
-  return clauses.length === expectedCount ? clauses : undefined;
+const INTER_CLAUSE_GAP_ONLY_RE =
+  /^\s*(?:[;,.]\s*)?(?:(?:(?:e|and)\s+)?(?:depois|em\s+seguida|then)|e|and)?\s*(?:[;,.]\s*)?$/iu;
+
+const INTER_CLAUSE_HAS_DELIMITER_RE = /[;,.]|\b(?:e|and|depois|em\s+seguida|then)\b/iu;
+
+const SINGLE_CLAUSE_MODIFIER_AFTER_COMMA_RE =
+  /^(?:categoria|category|com|sem|na|no|em|para|por|pelo|pela|de|do|da|dos|das|cor|color|colour|tipo|type|saldo|valor|nome|name|data|date|conta|account|opening|balance|digo|ou\s+seja|isto\s+[ée]|hoje|ontem|anteontem|today|yesterday|with|without|in|on|for|at|from|to|by|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|vinte|trinta|quarenta|cinquenta|cinqüenta|sessenta|setenta|oitenta|noventa|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove)\b/iu;
+
+const SINGLE_CLAUSE_MODIFIER_AFTER_CONJ_RE =
+  /^(?:saldo|valor|cor|color|colour|tipo|type|nome|name|data|date|categoria|category|conta|account|na|no|em|com|sem|para|por|pelo|pela|de|do|da|opening|balance|with|without|in|on|for|at|from)\b/iu;
+
+const AMOUNT_TOKEN_START_RE =
+  /R\$\s*\d|\b(?:\d+(?:[.,]\d+)*|mil|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|vinte|trinta|quarenta|cinquenta|cinqüenta|sessenta|setenta|oitenta|noventa|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove)\s*(?:reais|real|BRL|centavos?)\b/giu;
+
+function containsMergedSubclause(clause: string): boolean {
+  if (/;/.test(clause)) return true;
+  if (/(?<!\b(?:Dr|Dra|Sr|Sra|Av|Prof|Mr|Mrs|Ms|St))\.\s+\p{L}/iu.test(clause)) return true;
+
+  for (const match of clause.matchAll(/,(?!\d)\s*/g)) {
+    const after = clause.slice(match.index! + match[0].length);
+    if (!after) continue;
+    if (!SINGLE_CLAUSE_MODIFIER_AFTER_COMMA_RE.test(after)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getStepAnchors(step: ModelStepIntent): string[] {
+  const anchors: string[] = [];
+  if (step.name?.trim()) anchors.push(step.name.trim());
+  if (step.targetName?.trim()) anchors.push(step.targetName.trim());
+  if (
+    (step.kind === 'create_account' || step.kind === 'update_account' || step.kind === 'delete_account') &&
+    step.accountName?.trim()
+  ) {
+    anchors.push(step.accountName.trim());
+  }
+  return anchors;
+}
+
+function locateWordPhrase(haystack: string, phrase: string): { start: number; end: number } | undefined {
+  const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const cleanPhrase = phrase.trim();
+  if (!cleanPhrase) return undefined;
+  const words = cleanPhrase.split(/\s+/).map(w => normalized(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const normHaystack = normalized(haystack);
+  const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])(${words.join('\\s+')})(?=$|[^\\p{L}\\p{N}])`, 'u');
+  const match = re.exec(normHaystack);
+  if (!match) return undefined;
+  const leadOffset = match[0].length - match[1].length;
+  const start = match.index + leadOffset;
+  return { start, end: start + match[1].length };
+}
+
+function hasAmountSeparatedFromSubjectByConjunction(clause: string, step: ModelStepIntent): boolean {
+  const anchors = getStepAnchors(step);
+  if (!anchors.length) return false;
+
+  const amountSpans = [...clause.matchAll(AMOUNT_TOKEN_START_RE)].map(m => ({
+    start: m.index!,
+    end: m.index! + m[0].length,
+  }));
+  if (!amountSpans.length) return false;
+
+  for (const anchor of anchors) {
+    const subjectSpan = locateWordPhrase(clause, anchor);
+    if (!subjectSpan) continue;
+    for (const amt of amountSpans) {
+      if (amt.end <= subjectSpan.start) {
+        const between = clause.slice(amt.end, subjectSpan.start);
+        for (const conj of between.matchAll(/\s+(?:e|and)\s+/giu)) {
+          const afterConj = between.slice(conj.index! + conj[0].length) + clause.slice(subjectSpan.start);
+          if (!SINGLE_CLAUSE_MODIFIER_AFTER_CONJ_RE.test(afterConj)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function validatePartition(message: string, clauses: string[], steps: ModelStepIntent[]): boolean {
+  if (clauses.length !== steps.length) return false;
+  for (let i = 0; i < steps.length; i += 1) {
+    const clause = clauses[i];
+    const step = steps[i];
+    if (!CLAUSE_HAS_ACTION_RE.test(clause)) return false;
+    if (containsMergedSubclause(clause)) return false;
+    for (const anchor of getStepAnchors(step)) {
+      if (statedAccountName(message, anchor) && !statedAccountName(clause, anchor)) {
+        return false;
+      }
+    }
+    if (hasAmountSeparatedFromSubjectByConjunction(clause, step)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function locateClauseSlice(
+  message: string,
+  rawClause: string,
+  fromIndex: number,
+  stripLeadingConjunction: boolean,
+): { start: number; end: number } | undefined {
+  let trimmed = rawClause.trim().replace(/^[;,.\s]+|[;,.\s]+$/g, '').trim();
+  if (stripLeadingConjunction) {
+    trimmed = trimmed
+      .replace(/^(?:(?:e|and)\s+(?:depois|em\s+seguida|then)|e|and|depois|em\s+seguida|then)\b\s*/iu, '')
+      .replace(/^[;,.\s]+/, '')
+      .trim();
+  }
+  if (!trimmed) return undefined;
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (!words.length) return undefined;
+  const pattern = words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  const slice = message.slice(fromIndex);
+  const match = new RegExp(pattern, 'iu').exec(slice);
+  if (!match) return undefined;
+  return {
+    start: fromIndex + match.index,
+    end: fromIndex + match.index + match[0].length,
+  };
+}
+
+function partitionFromModelClauses(
+  message: string,
+  steps: ModelStepIntent[],
+): { status: 'not_applicable' } | { status: 'invalid' } | { status: 'ok'; clauses: string[] } {
+  const rawClauses = steps.map(step => step.clause?.trim() ?? '');
+  if (rawClauses.some(c => !c)) {
+    return { status: 'not_applicable' };
+  }
+  const normalizedUnique = new Set(rawClauses.map(c => c.toLowerCase()));
+  if (normalizedUnique.size < steps.length) {
+    return { status: 'not_applicable' };
+  }
+
+  const spans: Array<{ start: number; end: number }> = [];
+  let cursor = 0;
+  for (let i = 0; i < rawClauses.length; i += 1) {
+    const found =
+      (i > 0 ? locateClauseSlice(message, rawClauses[i], cursor, true) : undefined) ??
+      locateClauseSlice(message, rawClauses[i], cursor, false);
+    if (!found) {
+      return { status: 'invalid' };
+    }
+    spans.push(found);
+    cursor = found.end;
+  }
+
+  if (!/^\s*$/.test(message.slice(0, spans[0].start))) {
+    return { status: 'invalid' };
+  }
+  if (!/^[\s.!?;,]*$/.test(message.slice(spans[spans.length - 1].end))) {
+    return { status: 'invalid' };
+  }
+
+  for (let i = 0; i < spans.length - 1; i += 1) {
+    const gap = message.slice(spans[i].end, spans[i + 1].start);
+    if (!INTER_CLAUSE_GAP_ONLY_RE.test(gap) || !INTER_CLAUSE_HAS_DELIMITER_RE.test(gap)) {
+      return { status: 'invalid' };
+    }
+  }
+
+  const clauses = spans.map(span => message.slice(span.start, span.end).trim());
+  return validatePartition(message, clauses, steps) ? { status: 'ok', clauses } : { status: 'invalid' };
+}
+
+function resolveClauses(message: string, steps: ModelStepIntent[]): string[] | undefined {
+  const fromModel = partitionFromModelClauses(message, steps);
+  if (fromModel.status === 'ok') {
+    return fromModel.clauses;
+  }
+  if (fromModel.status === 'invalid') {
+    return undefined;
+  }
+
+  const fallback = message
+    .split(CLAUSE_SPLIT_RE)
+    .map(part => part.trim())
+    .filter(Boolean);
+  return validatePartition(message, fallback, steps) ? fallback : undefined;
 }
 
 function toSingleModelIntent(step: ModelStepIntent | QueuedChatStepDto): ModelExpenseIntent {
@@ -53,7 +238,7 @@ export function groundChatSteps(
     return { kind: 'unsupported' };
   }
 
-  const clauses = resolveClauses(message, steps.length);
+  const clauses = resolveClauses(message, steps);
   if (!clauses) return { kind: 'unsupported' };
   const priorAccountNames: string[] = [];
   const groundedSteps: QueuedChatStepDto[] = [];
@@ -61,9 +246,6 @@ export function groundChatSteps(
   for (let index = 0; index < steps.length; index += 1) {
     const rawStep = steps[index];
     const clause = clauses[index];
-    if (rawStep.name && statedAccountName(message, rawStep.name) && !statedAccountName(clause, rawStep.name)) {
-      return { kind: 'unsupported' };
-    }
 
     const intent = toSingleModelIntent(rawStep);
 

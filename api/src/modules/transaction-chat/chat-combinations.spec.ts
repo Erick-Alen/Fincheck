@@ -266,6 +266,9 @@ describe('Chat action combinations', () => {
     ['Paguei o café no Google Pay por R$ 30,', 'o almoço ficou sem valor.'],
     ['Anote a lista do café por R$ 30,', 'o almoço ficou sem valor.'],
     ['Paguei o café ao Dr. João por R$ 30,', 'o almoço ficou sem valor.'],
+    ['Pedi o café e paguei R$ 30,', 'o almoço ficou sem valor.'],
+    ['Pedi o café e paguei R$ 30', 'e o almoço ficou sem valor.'],
+    ['Pedi o café', 'e paguei R$ 30, comprei o almoço hoje.'],
   ])('grounds each queued step against its own clause without cross-step amount leakage when action boundaries are ambiguous (%s)', async (firstClause, secondClause) => {
     extract.mockResolvedValueOnce({
       scope: 'multiple',
@@ -281,6 +284,62 @@ describe('Chat action combinations', () => {
     }).expect(200);
     expect(res.body.kind).toBe('unsupported');
     expect(await prisma.expenseChatProposal.count({ where: { userId } })).toBe(0);
+  });
+
+  it('grounds each queued step against its own clause without cross-step amount leakage across coordinated verbs, homographs, and account updates', async () => {
+    await prisma.bankAccount.create({
+      data: { userId, name: 'Carteira', type: 'CASH', color: '#40C057', initialBalance: 100 },
+    });
+
+    const cases = [
+      {
+        message: 'Pedi o café e paguei R$ 30, comprei o almoço hoje.',
+        step1: { kind: 'create_expense', clause: 'Pedi o café e paguei R$ 30', name: 'Café', amountCents: 3000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
+        step2: { kind: 'create_expense', clause: 'comprei o almoço hoje', name: 'Almoço', amountCents: 3000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
+        expectedAmount1: 3000,
+      },
+      {
+        message: 'I ordered coffee and paid R$ 30, bought lunch today.',
+        step1: { kind: 'create_expense', clause: 'I ordered coffee and paid R$ 30', name: 'coffee', amountCents: 3000, dateText: 'today', accountName: 'Carteira', categoryName: 'Food' },
+        step2: { kind: 'create_expense', clause: 'bought lunch today', name: 'lunch', amountCents: 3000, dateText: 'today', accountName: 'Carteira', categoryName: 'Food' },
+        expectedAmount1: 3000,
+      },
+      {
+        message: 'Gastei no jantar e show R$ 120, comprei a pipoca hoje.',
+        step1: { kind: 'create_expense', clause: 'Gastei no jantar e show R$ 120', name: 'jantar', amountCents: 12000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
+        step2: { kind: 'create_expense', clause: 'comprei a pipoca hoje', name: 'pipoca', amountCents: 12000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
+        expectedAmount1: 12000,
+      },
+    ];
+
+    for (const item of cases) {
+      extract.mockResolvedValueOnce({
+        scope: 'multiple',
+        kind: 'create_expense',
+        steps: [item.step1, item.step2],
+      });
+      const res = await postMessages({ timeZone, message: item.message }).expect(200);
+      expect(res.body).toMatchObject({
+        kind: 'proposal',
+        action: 'CREATE_EXPENSE',
+        preview: { amountCents: item.expectedAmount1 },
+      });
+      expect(res.body.remainingSteps[0].amountCents).toBeUndefined();
+    }
+
+    extract.mockResolvedValueOnce({
+      scope: 'multiple',
+      kind: 'update_account',
+      steps: [
+        { kind: 'update_account', clause: 'Fui no app e mude a Carteira para saldo de R$ 500', accountName: 'Carteira', openingCents: 50000 },
+        { kind: 'create_expense', clause: 'o almoço ficou sem valor', name: 'Almoço', amountCents: 50000 },
+      ],
+    });
+    const ambiguousAccountUpdate = await postMessages({
+      timeZone,
+      message: 'Fui no app e mude a Carteira para saldo de R$ 500, o almoço ficou sem valor.',
+    }).expect(200);
+    expect(ambiguousAccountUpdate.body.kind).toBe('unsupported');
   });
 
   it('preserves remainingSteps across account and transaction clarifications', async () => {
