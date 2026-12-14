@@ -22,6 +22,35 @@ describe('Amounts stated by the user', () => {
   it.each(['Paguei o almoço hoje na Carteira.', 'Recebi Freelance hoje.', 'Almoço em 05/12/2026 na Conta 30'])('does not invent money from %s', message => {
     expect(statedAmountCents(message)).toEqual([]);
   });
+
+  it('recognizes spoken and transcribed Portuguese BRL amounts', () => {
+    expect(statedAmountCents('Gastei 45 reais e 90 centavos no almoço hoje na Carteira.')).toEqual([4590]);
+    expect(statedAmountCents('Gastei 40 e 5 reais e noventa centavos no almoço.')).toEqual([4590]);
+    expect(statedAmountCents('RCB88 reais e trinta e cinco centavos no dia vinte e nove de Fevereiro de 2024.')).toEqual([8835]);
+    expect(statedAmountCents('Recebi mil duzentos e cinquenta reais e vinte centavos pelo freelance.')).toEqual([125020]);
+    expect(statedAmountCents('Foi um real e cinco centavos no doce.')).toEqual([105]);
+
+    expect(statedAmountCents('Foram 59 centavos.')).toEqual([59]);
+    expect(statedAmountCents('Foram 59 centavos.', true)).toEqual([59]);
+    expect(statedAmountCents('Foram cinquenta e nove centavos.', true)).toEqual([59]);
+    expect(statedAmountCents('59 centavos', true)).toEqual([59]);
+
+    expect(statedAmountCents('Paguei trinta reais pelo estacionamento ontem.')).toEqual([3000]);
+    expect(statedAmountCents('Foram dois mil reais de aluguel hoje, na conta Casa.')).toEqual([200000]);
+    expect(statedAmountCents('Recebi duzentos e vinte reais de Freelance hoje na Reserva.')).toEqual([22000]);
+    expect(statedAmountCents('Paguei cem reais no mercado anteontem na Carteira.')).toEqual([10000]);
+    expect(statedAmountCents('Muda só o valor para cinquenta e dois reais.')).toEqual([5200]);
+    expect(statedAmountCents('Paguei 15, digo, cinquenta reais no mercado.')).toEqual([1500, 5000]);
+
+    expect(statedAmountCents('Gastei nove e cinquenta no café na Carteira.')).toEqual([950]);
+    expect(statedAmountCents('Paguei quarenta e cinco e noventa no almoço ontem.')).toEqual([4590]);
+    expect(statedAmountCents('Gastei 9 e 50 no café.')).toEqual([950]);
+
+    expect(statedAmountCents('Paguei setenta reais na conta Número Dois pelo gás.')).toEqual([7000]);
+    expect(statedAmountCents('Comprei dois ingressos por sessenta reais no total.')).toEqual([6000]);
+    expect(statedAmountCents('No dia vinte e nove de fevereiro de dois mil e vinte e quatro.')).toEqual([]);
+    expect(statedAmountCents('Não gastei nenhum real hoje.')).toEqual([]);
+  });
 });
 
 describe('Opening balances stated by the user', () => {
