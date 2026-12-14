@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import net from 'node:net';
-import tls from 'node:tls';
+import * as net from 'node:net';
+import * as tls from 'node:tls';
 import { pcm16kToWav, SAMPLE_RATE } from './audio-clip';
 import { SpeechTranscriber, TranscribeAudioInput } from './speech-transcriber';
 
