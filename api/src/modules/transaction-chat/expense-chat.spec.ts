@@ -302,6 +302,9 @@ describe('Expense chat', () => {
       kind: 'notice',
       message: 'Include a color for the new account (for example, green or #12B886).',
     });
+
+    const canceled = await prepare({ timeZone, message: 'cancelar' }).expect(200);
+    expect(canceled.body).toEqual({ kind: 'notice', message: 'Canceled.' });
   });
 
   it('updates an account and rechecks linked transactions before cascading deletion', async () => {

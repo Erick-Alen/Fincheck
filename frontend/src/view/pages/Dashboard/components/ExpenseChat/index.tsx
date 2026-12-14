@@ -581,29 +581,38 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
               </ul>
             )}
             {followUp?.kind === 'action_options' && (
-              <ul className='space-y-2'>
-                {followUp.options.map(option => (
-                  <li key={option.proposalId}>
-                    <Button type='button' variant='ghost' className='h-auto w-full justify-start px-4 py-2 text-left text-sm'
-                      disabled={!!pending} onClick={() => {
-                        setFollowUp(undefined);
-                        setProposal(option);
-                        setEntries(previous => [...previous, { speaker: 'assistant', text: option.message }]);
-                      }}>
-                      <span className='flex flex-wrap items-center gap-x-1.5 gap-y-0.5'>
-                        {option.fields.map((field, index) => (
-                          <span key={field.label} className='inline-flex items-center gap-1.5'>
-                            {index > 0 && <span aria-hidden='true'>·</span>}
-                            {field.label === 'Color' && /^#[0-9a-f]{6}$/i.test(field.detail)
-                              ? <ColorBadge hex={field.detail} />
-                              : field.detail}
-                          </span>
-                        ))}
-                      </span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
+              <div className='space-y-2'>
+                <ul className='space-y-2'>
+                  {followUp.options.map(option => (
+                    <li key={option.proposalId}>
+                      <Button type='button' variant='ghost' className='h-auto w-full justify-start px-4 py-2 text-left text-sm'
+                        disabled={!!pending} onClick={() => {
+                          setFollowUp(undefined);
+                          setProposal(option);
+                          setEntries(previous => [...previous, { speaker: 'assistant', text: option.message }]);
+                        }}>
+                        <span className='flex flex-wrap items-center gap-x-1.5 gap-y-0.5'>
+                          {option.fields.map((field, index) => (
+                            <span key={field.label} className='inline-flex items-center gap-1.5'>
+                              {index > 0 && <span aria-hidden='true'>·</span>}
+                              {field.label === 'Color' && /^#[0-9a-f]{6}$/i.test(field.detail)
+                                ? <ColorBadge hex={field.detail} />
+                                : field.detail}
+                            </span>
+                          ))}
+                        </span>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                <Button type='button' variant='ghost' className='h-9 px-4 text-sm' disabled={!!pending} onClick={() => {
+                  setFollowUp(undefined);
+                  setProposal(undefined);
+                  setMessage('');
+                  setError('');
+                  setEntries(previous => [...previous, { speaker: 'assistant', text: 'Canceled.' }]);
+                }}>Cancel</Button>
+              </div>
             )}
             {followUp?.kind === 'ui_action' && (
               <Button type='button' variant='ghost' className='h-auto py-2 text-sm' disabled={!!pending}

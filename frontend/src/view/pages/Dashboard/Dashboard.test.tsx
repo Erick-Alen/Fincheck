@@ -268,6 +268,7 @@ describe('Fincheck chat', () => {
     const optionBtn = await dialog.findByRole('button', { name: /PicPay.*Cash.*Green/ });
     expect(optionBtn).toBeVisible();
     expect(dialog.queryByText(/#00FF00/i)).not.toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
 
     await user.click(optionBtn);
     expect(await dialog.findByRole('button', { name: 'Create account' })).toBeEnabled();

@@ -92,6 +92,9 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (message) {
+      if (/^(?:cancel|cancelar|desistir|esquecer|deixa\s+pra\s+l[áa]|n[ãa]o\s+quero\s+mais)[.!]?$/i.test(message)) {
+        return { kind: 'notice', message: 'Canceled.' };
+      }
       this.consumeQuota(userId, Date.now());
       const intent = await this.interpret(message, input.timeZone, input.missingField, input.draft);
       if (input.missingField && input.draft && intent.kind === (input.draft.kind ?? 'create_expense')) {
