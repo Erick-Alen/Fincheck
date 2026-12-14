@@ -108,8 +108,12 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       const extractedAccountName = intent.accountName;
       const accountName = statedAccountName(message, extractedAccountName);
       intent.accountName = accountName;
-      const amountCents = intent.amountCents && statedAmountCents(message, input.missingField === 'amountCents').includes(intent.amountCents)
-        ? intent.amountCents : undefined;
+      const statedAmounts = statedAmountCents(message, input.missingField === 'amountCents');
+      const amountCents = intent.amountCents && statedAmounts.includes(intent.amountCents)
+        ? intent.amountCents
+        : intent.amountCents && statedAmounts.length === 1
+          ? statedAmounts[0]
+          : undefined;
       const kind = input.correction && intent.scope === 'single'
         ? (intent.kind === 'create_expense' || intent.kind === 'update_transaction' ? 'create_expense' : 'unsupported')
         : intent.kind;

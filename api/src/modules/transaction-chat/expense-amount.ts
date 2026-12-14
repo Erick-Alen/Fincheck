@@ -21,7 +21,8 @@ const WORD_NAMES = [...Object.keys(HUNDREDS), ...Object.keys(TENS), ...Object.ke
 const NUM_TOKEN = `(?:\\d+|(?<![\\p{L}])(?:${WORD_NAMES.join('|')})(?![\\p{L}]))`;
 const SPOKEN_SEQ = `(?<![\\d.,])(${NUM_TOKEN}(?:\\s+(?:e\\s+)?${NUM_TOKEN})*)(?![\\d/]|[.,]\\d)`;
 const DECIMAL_NUM = '(?<![\\d.,])(\\d+(?:[.,]\\d+)*)(?![\\d/]|[.-]\\d)';
-const VERB_PREFIX = '(?:\\b(?:gastei|paguei|recebi|spent|paid|received|foram|foi|era)|\\b(?:valor|amount)\\s*(?:para|to|de|of)?)';
+const VERB_PREFIX = '(?:\\b(?:gastei|paguei|recebi|spent|paid|received|foram|foi|era)|\\b(?:(?:saldo|valor)(?:\\s+inicial)?|opening\\s+balance|amount)\\s*(?:para|to|de|of)?)';
+const MIL_COMMA_HUNDREDS = /\bmil,(?=\s*(?:cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|\d{3})\b)/gi;
 
 type NumStage = 'start' | 'hundreds' | 'cem' | 'tens' | 'sub20' | 'scale' | 'digits';
 
@@ -78,7 +79,6 @@ function consumePortugueseInt(tokens: string[], start = 0): { value: number; nex
       stage = piece.kind;
     } else if (stage === 'scale') {
       if (piece.value >= 1000) break;
-      if (hasE && piece.value >= 100 && piece.value % 100 !== 0) break;
       group = piece.value;
       stage = piece.kind;
     } else if (stage === 'hundreds' && hasE && piece.value < 100) {
@@ -135,7 +135,8 @@ function numericCents(value: string, allowZero = false): number | undefined {
   return Number.isSafeInteger(cents) && cents >= (allowZero ? 0 : 1) && cents <= 2_147_483_647 ? cents : undefined;
 }
 
-export function statedOpeningCents(message: string): number[] {
+export function statedOpeningCents(rawMessage: string): number[] {
+  const message = rawMessage.replace(MIL_COMMA_HUNDREDS, 'mil ');
   const amounts: number[] = [];
   const add = (value: string, negative: boolean) => {
     const cents = numericCents(value, true);
@@ -146,25 +147,31 @@ export function statedOpeningCents(message: string): number[] {
     add(match[3], Boolean(match[1] || match[2]));
   }
   const openingPrefix = '\\b(?:(?:saldo|valor)(?:\\s+inicial)?|opening\\s+balance|balance)\\s*(?:de|of|para|to)?';
-  for (const match of message.matchAll(new RegExp(`${openingPrefix}\\s*(-?)(\\d+(?:[.,]\\d+)*)(?![\\d/]|[.-]\\d)`, 'gi'))) {
+  for (const match of message.matchAll(new RegExp(`${openingPrefix}\\s*(-|(?:menos|negativo)\\s+)?(\\d+(?:[.,]\\d+)*)(?![\\d/]|[.-]\\d)`, 'gi'))) {
     const after = message.slice(match.index! + match[0].length);
-    if (/^\s*mil\b/i.test(after)) continue;
+    if (/^\s*(?:mil\b|centavos?\b|(?:reais|real|BRL)\s+e\b)/i.test(after)) continue;
     add(match[2], Boolean(match[1]));
   }
-  for (const match of message.matchAll(new RegExp(`${openingPrefix}\\s*(-?)${SPOKEN_SEQ}`, 'giu'))) {
+  for (const match of message.matchAll(new RegExp(`${openingPrefix}\\s*(-|(?:menos|negativo)\\s+)?${SPOKEN_SEQ}`, 'giu'))) {
+    const after = message.slice(match.index! + match[0].length);
+    if (/^\s*(?:centavos?\b|(?:reais|real|BRL)\s+e\b)/i.test(after)) continue;
     const parsed = parseExactPortugueseInt(match[2]);
     if (parsed !== undefined) {
       const cents = parsed * 100;
       if (cents <= 2_147_483_647) amounts.push(match[1] ? -cents : cents);
     }
   }
+  if (new RegExp(`${openingPrefix}\\s*zero\\b`, 'i').test(message) || /\bzero\s+(?:reais|real|BRL)\b/i.test(message)) {
+    amounts.push(0);
+  }
   for (const cents of statedAmountCents(message)) {
-    amounts.push(cents);
+    if (!amounts.includes(-cents)) amounts.push(cents);
   }
   return [...new Set(amounts)];
 }
 
-export function statedAmountCents(message: string, amountReply = false): number[] {
+export function statedAmountCents(rawMessage: string, amountReply = false): number[] {
+  const message = rawMessage.replace(MIL_COMMA_HUNDREDS, 'mil ');
   const hits: { start: number; end: number; cents: number }[] = [];
   const overlaps = (start: number, end: number) => hits.some(hit => start < hit.end && end > hit.start);
   const record = (start: number, end: number, cents?: number) => {
@@ -194,15 +201,15 @@ export function statedAmountCents(message: string, amountReply = false): number[
     }
   }
 
-  for (const match of message.matchAll(new RegExp(DECIMAL_NUM + '\\s*(?:reais|real|BRL)\\b', 'gi'))) {
-    record(match.index!, match.index! + match[0].length, numericCents(match[1]));
-  }
-
   for (const match of message.matchAll(new RegExp(`${SPOKEN_SEQ}\\s*(?:reais|real|BRL)\\b`, 'giu'))) {
     const reais = parseExactPortugueseInt(match[1]);
     if (reais !== undefined) {
       record(match.index!, match.index! + match[0].length, reais * 100);
     }
+  }
+
+  for (const match of message.matchAll(new RegExp(DECIMAL_NUM + '\\s*(?:reais|real|BRL)\\b', 'gi'))) {
+    record(match.index!, match.index! + match[0].length, numericCents(match[1]));
   }
 
   const informalRe = new RegExp(`${VERB_PREFIX}\\s+${SPOKEN_SEQ}`, 'giu');
@@ -217,7 +224,7 @@ export function statedAmountCents(message: string, amountReply = false): number[
 
   for (const match of message.matchAll(new RegExp(`${VERB_PREFIX}\\s+${DECIMAL_NUM}`, 'gi'))) {
     const after = message.slice(match.index! + match[0].length);
-    if (/^\s*centavos?\b/i.test(after)) continue;
+    if (/^\s*(?:mil\b|centavos?\b|(?:reais|real|BRL)\s+e\b)/i.test(after)) continue;
     record(match.index!, match.index! + match[0].length, numericCents(match[1]));
   }
 

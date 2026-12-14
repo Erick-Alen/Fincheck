@@ -56,10 +56,21 @@ describe('Amounts stated by the user', () => {
 describe('Opening balances stated by the user', () => {
   it('preserves explicit zero and signed balances', () => {
     expect(statedOpeningCents('Saldo inicial R$ 0.')).toEqual([0]);
+    expect(statedOpeningCents('Saldo inicial de zero reais.')).toEqual([0]);
+    expect(statedOpeningCents('Valor inicial zero')).toEqual([0]);
     expect(statedOpeningCents('Saldo inicial R$ -14,50')).toEqual([-1450]);
+    expect(statedOpeningCents('Saldo inicial de menos cem reais')).toEqual([-10000]);
     expect(statedOpeningCents('Opening balance of 175')).toEqual([17500]);
     expect(statedOpeningCents('Crie uma conta chamada PicPay com um valor inicial de 16 mil reais.')).toEqual([1600000]);
     expect(statedOpeningCents('Saldo inicial de dezesseis mil')).toEqual([1600000]);
+    expect(statedOpeningCents('Saldo inicial de 50 centavos')).toEqual([50]);
+    expect(statedOpeningCents('Saldo inicial de 6 mil e 505 reais')).toEqual([650500]);
+    expect(statedOpeningCents(
+      'Criei uma conta nova pra mim chamada Mercado Pago com a cor amarela com saldo inicial de seis mil e quinhentos e cinco reais e quarenta e seis centavos.',
+    )).toEqual([650546]);
+    expect(statedOpeningCents(
+      'Crie uma conta Mercado Pago com saldo inicial de seis mil, quinhentos e cinco reais e quarenta e seis centavos.',
+    )).toEqual([650546]);
     expect(statedOpeningCents('Rename my account to Savings')).toEqual([]);
   });
 });

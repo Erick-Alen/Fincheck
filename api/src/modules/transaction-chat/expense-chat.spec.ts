@@ -278,8 +278,51 @@ describe('Expense chat', () => {
       { label: 'Account', detail: 'PicPay' },
       { label: 'Type', detail: 'Checking account' },
       { label: 'Opening balance', detail: 'R$\u00a016.000,00' },
-      { label: 'Color', detail: '#00FF00' },
+      { label: 'Color', detail: '#40C057' },
     ]);
+
+    extract.mockResolvedValueOnce({
+      scope: 'single',
+      kind: 'create_account',
+      name: 'Mercado Pago',
+      accountName: 'Mercado Pago',
+      amountCents: 605546,
+      openingCents: 605546,
+      accountType: 'CASH',
+      color: 'FFFF00',
+    });
+    const dictated = await prepare({
+      timeZone,
+      message: 'Criei uma conta nova pra mim chamada Mercado Pago com a cor amarela com saldo inicial de seis mil e quinhentos e cinco reais e quarenta e seis centavos.',
+    }).expect(200);
+    expect(dictated.body).toMatchObject({
+      kind: 'action_options',
+      message: 'Which account type should I use?',
+    });
+    expect(dictated.body.options[2].fields).toEqual([
+      { label: 'Account', detail: 'Mercado Pago' },
+      { label: 'Type', detail: 'Cash' },
+      { label: 'Opening balance', detail: 'R$\u00a06.505,46' },
+      { label: 'Color', detail: '#FAB005' },
+    ]);
+
+    extract.mockResolvedValueOnce({
+      scope: 'single', kind: 'create_account', name: 'Nubank',
+    });
+    const spokenZero = await prepare({
+      timeZone,
+      message: 'Crie uma conta corrente chamada Nubank roxa com saldo inicial de zero reais.',
+    }).expect(200);
+    expect(spokenZero.body).toMatchObject({
+      kind: 'action_proposal',
+      action: 'CREATE_ACCOUNT',
+      fields: [
+        { label: 'Account', detail: 'Nubank' },
+        { label: 'Type', detail: 'Checking account' },
+        { label: 'Opening balance', detail: 'R$\u00a00,00' },
+        { label: 'Color', detail: '#7950F2' },
+      ],
+    });
 
     extract.mockResolvedValueOnce({
       scope: 'single', kind: 'create_account', name: 'PicPay', accountType: 'CHECKING', color: '#00FF00',
