@@ -176,11 +176,19 @@ export class ChatActionsService {
     if (action === 'create_account') {
       const accountName = name || intent.accountName?.trim();
       if (!accountName) return notice('Include a name for the new account.');
-      const account = {
-        name: accountName, initialBalance: changes.initialBalance ?? 0,
-        type: changes.type ?? BankAccountType.CHECKING, color: changes.color ?? '#12B886',
-      };
-      return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
+      const initialBalance = changes.initialBalance ?? 0;
+      const color = changes.color ?? '#12B886';
+      if (changes.type) {
+        const account = { name: accountName, initialBalance, type: changes.type, color };
+        return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
+      }
+      const options = await Promise.all(
+        [BankAccountType.CHECKING, BankAccountType.INVESTMENT, BankAccountType.CASH].map(accountType => {
+          const account = { name: accountName, initialBalance, type: accountType, color };
+          return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
+        }),
+      );
+      return { kind: 'action_options', message: 'Which account type should I use?', options };
     }
 
     const targetName = intent.accountName?.trim() || intent.targetName?.trim() || (action === 'delete_account' ? name : undefined);

@@ -145,10 +145,23 @@ export function statedOpeningCents(message: string): number[] {
     if (match[1] && match[2]) continue;
     add(match[3], Boolean(match[1] || match[2]));
   }
-  for (const match of message.matchAll(/\b(?:saldo(?:\s+inicial)?|opening\s+balance|balance)\s*(?:de|of|para|to)?\s*(-?)(\d+(?:[.,]\d+)*)(?![\d/]|[.-]\d)/gi)) {
+  const openingPrefix = '\\b(?:(?:saldo|valor)(?:\\s+inicial)?|opening\\s+balance|balance)\\s*(?:de|of|para|to)?';
+  for (const match of message.matchAll(new RegExp(`${openingPrefix}\\s*(-?)(\\d+(?:[.,]\\d+)*)(?![\\d/]|[.-]\\d)`, 'gi'))) {
+    const after = message.slice(match.index! + match[0].length);
+    if (/^\s*mil\b/i.test(after)) continue;
     add(match[2], Boolean(match[1]));
   }
-  return amounts;
+  for (const match of message.matchAll(new RegExp(`${openingPrefix}\\s*(-?)${SPOKEN_SEQ}`, 'giu'))) {
+    const parsed = parseExactPortugueseInt(match[2]);
+    if (parsed !== undefined) {
+      const cents = parsed * 100;
+      if (cents <= 2_147_483_647) amounts.push(match[1] ? -cents : cents);
+    }
+  }
+  for (const cents of statedAmountCents(message)) {
+    amounts.push(cents);
+  }
+  return [...new Set(amounts)];
 }
 
 export function statedAmountCents(message: string, amountReply = false): number[] {

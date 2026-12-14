@@ -251,6 +251,37 @@ describe('Expense chat', () => {
     ]);
   });
 
+  it('asks for account type when create_account omits it and preserves spoken opening balance', async () => {
+    extract.mockResolvedValueOnce({
+      scope: 'single',
+      kind: 'create_account',
+      name: 'PicPay',
+      openingCents: 1600000,
+      color: '#00FF00',
+    });
+    const res = await prepare({
+      timeZone,
+      message: 'Crie uma conta chamada PicPay com um valor inicial de 16 mil reais. Eu quero a cor verde.',
+    }).expect(200);
+
+    expect(res.body).toMatchObject({
+      kind: 'action_options',
+      message: 'Which account type should I use?',
+    });
+    expect(res.body.options).toHaveLength(3);
+    expect(res.body.options.map((o: { fields: { detail: string }[] }) => o.fields[1].detail)).toEqual([
+      'Checking account',
+      'Investment',
+      'Cash',
+    ]);
+    expect(res.body.options[0].fields).toEqual([
+      { label: 'Account', detail: 'PicPay' },
+      { label: 'Type', detail: 'Checking account' },
+      { label: 'Opening balance', detail: 'R$\u00a016.000,00' },
+      { label: 'Color', detail: '#00FF00' },
+    ]);
+  });
+
   it('updates an account and rechecks linked transactions before cascading deletion', async () => {
     const preview = await say('update_account', { accountName: 'Carteira', name: 'Rainy Day', accountType: 'INVESTMENT', openingCents: 12345 }).expect(200);
     expect(preview.body).toMatchObject({ kind: 'action_proposal', action: 'UPDATE_ACCOUNT' });

@@ -58,6 +58,8 @@ describe('Opening balances stated by the user', () => {
     expect(statedOpeningCents('Saldo inicial R$ 0.')).toEqual([0]);
     expect(statedOpeningCents('Saldo inicial R$ -14,50')).toEqual([-1450]);
     expect(statedOpeningCents('Opening balance of 175')).toEqual([17500]);
+    expect(statedOpeningCents('Crie uma conta chamada PicPay com um valor inicial de 16 mil reais.')).toEqual([1600000]);
+    expect(statedOpeningCents('Saldo inicial de dezesseis mil')).toEqual([1600000]);
     expect(statedOpeningCents('Rename my account to Savings')).toEqual([]);
   });
 });
