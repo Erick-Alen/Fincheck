@@ -1,0 +1,155 @@
+{
+  "startedAt": "2026-12-05T04:19:28.758Z",
+  "updatedAt": "2026-12-05T04:19:40.445Z",
+  "ui": "http://127.0.0.1:3000",
+  "api": "http://127.0.0.1:5000",
+  "model": "Qwen3.5-4B-Q4_K_M, llama-server CPU, Ollama bridge, temperature 0",
+  "results": [
+    {
+      "id": "J05B",
+      "title": "Missing description without a category hint",
+      "target": "current_contract",
+      "mode": "real_model",
+      "actions": [
+        "create_expense"
+      ],
+      "expected": "Ask for description and retain amount, date, account, and category after the answer.",
+      "status": "failed",
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'categoryName'\n- 'name'\n",
+      "steps": [
+        {
+          "message": "Paguei R$ 30 hoje na Carteira.",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "clarification",
+            "draft": {
+              "name": "Carteira",
+              "amountCents": 3000,
+              "dateText": "2026-12-05",
+              "accountName": "Carteira",
+              "bankAccountId": "743b8988-8c82-4fef-9d69-10f5ac57b10e"
+            },
+            "field": "categoryName",
+            "message": "Which category fits this expense?",
+            "options": [
+              {
+                "id": "d25d6839-4466-4c14-a813-7005626dc33d",
+                "name": "Clothing"
+              },
+              {
+                "id": "580abed8-7ff1-49e3-be9b-1b4fb73ab5ad",
+                "name": "Education"
+              },
+              {
+                "id": "d0af9ffe-8ef7-42c6-8e6c-b3d2636f91ef",
+                "name": "Entertainment"
+              },
+              {
+                "id": "93f6254c-9cab-4b53-9d91-0027a2f3930e",
+                "name": "Food"
+              },
+              {
+                "id": "d5a7130c-fab3-40ab-a6fe-d4ce7fa433e5",
+                "name": "Groceries"
+              },
+              {
+                "id": "c427bc3b-72e8-4e1f-af04-d06ca3277ce5",
+                "name": "Home"
+              },
+              {
+                "id": "44cbc3bb-986f-422f-afc5-65aa0ee6b50e",
+                "name": "Other"
+              },
+              {
+                "id": "66617d9e-8399-4bb0-84f1-a47a9b41c4cc",
+                "name": "Transport"
+              },
+              {
+                "id": "5bf6c819-1fd4-4af1-9281-886fc3254d63",
+                "name": "Travel"
+              }
+            ]
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "743b8988-8c82-4fef-9d69-10f5ac57b10e",
+                "userId": "90a71c21-d88d-46a9-9825-31515a2b41b4",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "743b8988-8c82-4fef-9d69-10f5ac57b10e",
+                "userId": "90a71c21-d88d-46a9-9825-31515a2b41b4",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "743b8988-8c82-4fef-9d69-10f5ac57b10e",
+                "userId": "90a71c21-d88d-46a9-9825-31515a2b41b4",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "743b8988-8c82-4fef-9d69-10f5ac57b10e",
+                "userId": "90a71c21-d88d-46a9-9825-31515a2b41b4",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "743b8988-8c82-4fef-9d69-10f5ac57b10e",
+            "userId": "90a71c21-d88d-46a9-9825-31515a2b41b4",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [],
+        "balances": [
+          {
+            "id": "743b8988-8c82-4fef-9d69-10f5ac57b10e",
+            "userId": "90a71c21-d88d-46a9-9825-31515a2b41b4",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 100
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J05B-01-final.png",
+        "evidence/J05B-trace.zip"
+      ],
+      "consoleErrors": [],
+      "durationMs": 11549
+    }
+  ]
+}

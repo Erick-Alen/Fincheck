@@ -1,0 +1,910 @@
+{
+  "startedAt": "2026-12-05T17:24:04.485Z",
+  "updatedAt": "2026-12-05T17:26:41.810Z",
+  "ui": "http://127.0.0.1:3000",
+  "api": "http://127.0.0.1:5000",
+  "model": "Qwen3.5-4B-Q4_K_M, llama-server CPU, Ollama bridge, temperature 0",
+  "results": [
+    {
+      "id": "J05",
+      "title": "Missing expense description",
+      "target": "current_contract",
+      "mode": "real_model",
+      "actions": [
+        "create_expense"
+      ],
+      "expected": "Ask for description and retain amount, date, account, and category after the answer.",
+      "status": "failed",
+      "error": "{\"message\":\"Could not interpret the message. Try again.\",\"error\":\"Service Unavailable\",\"statusCode\":503}\n\n503 !== 200\n",
+      "steps": [
+        {
+          "message": "Paguei R$ 30 hoje na Carteira, alimentação.",
+          "httpStatus": 503,
+          "reply": {
+            "message": "Could not interpret the message. Try again.",
+            "error": "Service Unavailable",
+            "statusCode": 503
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "dc7d41ec-d3fc-4586-85d5-1924cda86a38",
+                "userId": "32254a2a-9eed-4631-8b28-ed648b34b9d0",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "dc7d41ec-d3fc-4586-85d5-1924cda86a38",
+                "userId": "32254a2a-9eed-4631-8b28-ed648b34b9d0",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "dc7d41ec-d3fc-4586-85d5-1924cda86a38",
+                "userId": "32254a2a-9eed-4631-8b28-ed648b34b9d0",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "dc7d41ec-d3fc-4586-85d5-1924cda86a38",
+                "userId": "32254a2a-9eed-4631-8b28-ed648b34b9d0",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "dc7d41ec-d3fc-4586-85d5-1924cda86a38",
+            "userId": "32254a2a-9eed-4631-8b28-ed648b34b9d0",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [],
+        "balances": [
+          {
+            "id": "dc7d41ec-d3fc-4586-85d5-1924cda86a38",
+            "userId": "32254a2a-9eed-4631-8b28-ed648b34b9d0",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 100
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J05-01-final.png",
+        "evidence/J05-trace.zip"
+      ],
+      "consoleErrors": [],
+      "durationMs": 29711
+    },
+    {
+      "id": "J05B",
+      "title": "Missing expense description",
+      "target": "current_contract",
+      "mode": "real_model",
+      "actions": [
+        "create_expense"
+      ],
+      "expected": "Ask for description and retain amount, date, account, and category after the answer.",
+      "status": "passed",
+      "steps": [
+        {
+          "message": "Paguei R$ 30 hoje na Carteira.",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "clarification",
+            "draft": {
+              "amountCents": 3000,
+              "dateText": "2026-12-05",
+              "accountName": "Carteira",
+              "categoryName": "Transport"
+            },
+            "field": "name",
+            "message": "What did you pay for?"
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        },
+        {
+          "message": "Almoço",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "proposal",
+            "action": "CREATE_EXPENSE",
+            "proposalId": "f4e0b06d-1556-42b9-a272-a15062b02c5f",
+            "preview": {
+              "name": "Almoço",
+              "amountCents": 3000,
+              "date": "2026-12-05",
+              "account": "Carteira",
+              "bankAccountId": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+              "category": "Transport",
+              "categoryId": "b30253f1-7652-4ee7-9e76-f885e62364e0"
+            }
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+                "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        },
+        {
+          "control": "Confirm",
+          "httpStatus": 200,
+          "receipt": {
+            "action": "CREATE_EXPENSE",
+            "transactionId": "9eea461c-1840-43ab-90c5-0400bfb8a31e"
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+            "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [
+          {
+            "id": "9eea461c-1840-43ab-90c5-0400bfb8a31e",
+            "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+            "bankAccountId": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+            "categoryId": "b30253f1-7652-4ee7-9e76-f885e62364e0",
+            "name": "Almoço",
+            "value": 30,
+            "date": "2026-12-05T15:00:00.000Z",
+            "type": "OUTCOME"
+          }
+        ],
+        "balances": [
+          {
+            "id": "0d3cf6b4-a3fb-4dac-bf61-a0978ebc122c",
+            "userId": "5604ac28-cf52-441d-9d83-99cd17681e52",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 70
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J05B-02-preview.png",
+        "evidence/J05B-03-final.png"
+      ],
+      "consoleErrors": [],
+      "durationMs": 25840
+    },
+    {
+      "id": "J12",
+      "title": "Correct a preview using natural language",
+      "target": "implemented_fluency",
+      "mode": "real_model",
+      "actions": [
+        "create_expense"
+      ],
+      "expected": "A user can say \"Na verdade foram R$ 50\" while reviewing an expense.",
+      "status": "passed",
+      "steps": [
+        {
+          "message": "Gastei R$ 30 no almoço hoje na Carteira, alimentação.",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "proposal",
+            "action": "CREATE_EXPENSE",
+            "proposalId": "4b52d9e9-1fb1-4369-9b57-fe2ccd553ee3",
+            "preview": {
+              "name": "almoço",
+              "amountCents": 3000,
+              "date": "2026-12-05",
+              "account": "Carteira",
+              "bankAccountId": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+              "category": "Food",
+              "categoryId": "f8ee3977-5fb9-4c8f-a187-c7635cc5d61c"
+            }
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        },
+        {
+          "message": "Na verdade foram R$ 50",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "proposal",
+            "action": "CREATE_EXPENSE",
+            "proposalId": "136ef716-cb32-44b8-963d-ed387c626c59",
+            "preview": {
+              "name": "almoço",
+              "amountCents": 5000,
+              "date": "2026-12-05",
+              "account": "Carteira",
+              "bankAccountId": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+              "category": "Food",
+              "categoryId": "f8ee3977-5fb9-4c8f-a187-c7635cc5d61c"
+            }
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+                "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        },
+        {
+          "control": "Confirm",
+          "httpStatus": 200,
+          "receipt": {
+            "action": "CREATE_EXPENSE",
+            "transactionId": "3405345b-2274-4f6c-ba0f-1295480715c0"
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+            "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [
+          {
+            "id": "3405345b-2274-4f6c-ba0f-1295480715c0",
+            "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+            "bankAccountId": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+            "categoryId": "f8ee3977-5fb9-4c8f-a187-c7635cc5d61c",
+            "name": "almoço",
+            "value": 50,
+            "date": "2026-12-05T15:00:00.000Z",
+            "type": "OUTCOME"
+          }
+        ],
+        "balances": [
+          {
+            "id": "d93442ea-60f5-4d49-8f54-0200ec900cab",
+            "userId": "5bda6dd1-4a64-49e6-bd18-c7b1c6c2d964",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 50
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J12-01-correction-controls.png",
+        "evidence/J12-02-preview.png",
+        "evidence/J12-03-final.png"
+      ],
+      "consoleErrors": [],
+      "durationMs": 39160
+    },
+    {
+      "id": "J14",
+      "title": "Clarify incomplete income",
+      "target": "implemented_fluency",
+      "mode": "real_model",
+      "actions": [
+        "create_income"
+      ],
+      "expected": "Ask for amount, then retain income description, date, account, and type when answered.",
+      "status": "passed",
+      "steps": [
+        {
+          "message": "Recebi por Freelance hoje na Carteira, categoria Freelance.",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "clarification",
+            "draft": {
+              "kind": "create_income",
+              "name": "Freelance",
+              "dateText": "2026-12-05",
+              "accountName": "Carteira",
+              "categoryName": "Freelance"
+            },
+            "field": "amountCents",
+            "message": "How much did you receive in BRL?"
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        },
+        {
+          "message": "R$ 88,35",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "action_proposal",
+            "action": "CREATE_INCOME",
+            "proposalId": "4463d601-2b43-494e-a75b-9abd4c9e8b8c",
+            "message": "Review the new income.",
+            "fields": [
+              {
+                "label": "Transaction",
+                "detail": "Freelance"
+              },
+              {
+                "label": "Type",
+                "detail": "Income"
+              },
+              {
+                "label": "Amount",
+                "detail": "R$ 88,35"
+              },
+              {
+                "label": "Date",
+                "detail": "2026-12-05"
+              },
+              {
+                "label": "Account",
+                "detail": "Carteira"
+              },
+              {
+                "label": "Category",
+                "detail": "Freelance"
+              }
+            ]
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+                "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        },
+        {
+          "control": "Record income",
+          "httpStatus": 200,
+          "receipt": {
+            "action": "CREATE_INCOME",
+            "transactionId": "50a95f68-ebaa-4295-b45b-d1806311390c"
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+            "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [
+          {
+            "id": "50a95f68-ebaa-4295-b45b-d1806311390c",
+            "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+            "bankAccountId": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+            "categoryId": "7083a590-6e72-4479-855d-3d06174d99ca",
+            "name": "Freelance",
+            "value": 88.35,
+            "date": "2026-12-05T15:00:00.000Z",
+            "type": "INCOME"
+          }
+        ],
+        "balances": [
+          {
+            "id": "e2cfc9f7-a789-455f-be1e-5812f17545ba",
+            "userId": "c2bfdc8d-200d-40a3-8ea0-4acfeb15b734",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 188.35
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J14-02-preview.png",
+        "evidence/J14-03-final.png"
+      ],
+      "consoleErrors": [],
+      "durationMs": 33325
+    },
+    {
+      "id": "J31",
+      "title": "Reject two changes in one message",
+      "target": "current_contract",
+      "mode": "real_model",
+      "actions": [
+        "unsupported"
+      ],
+      "expected": "Reject the complete compound request without saving or proposing a fragment.",
+      "status": "passed",
+      "steps": [
+        {
+          "message": "Registre um almoço de R$ 30 e um jantar de R$ 50 hoje na Carteira.",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "unsupported",
+            "message": "Try one request about your accounts, transactions, or dashboard."
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "eda66b75-7c32-4daa-b671-68c7f19fcc4b",
+                "userId": "fe6cb194-5857-4111-9c22-c652c87b6102",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "eda66b75-7c32-4daa-b671-68c7f19fcc4b",
+                "userId": "fe6cb194-5857-4111-9c22-c652c87b6102",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "eda66b75-7c32-4daa-b671-68c7f19fcc4b",
+                "userId": "fe6cb194-5857-4111-9c22-c652c87b6102",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "eda66b75-7c32-4daa-b671-68c7f19fcc4b",
+                "userId": "fe6cb194-5857-4111-9c22-c652c87b6102",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "eda66b75-7c32-4daa-b671-68c7f19fcc4b",
+            "userId": "fe6cb194-5857-4111-9c22-c652c87b6102",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [],
+        "balances": [
+          {
+            "id": "eda66b75-7c32-4daa-b671-68c7f19fcc4b",
+            "userId": "fe6cb194-5857-4111-9c22-c652c87b6102",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 100
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J31-01-final.png"
+      ],
+      "consoleErrors": [],
+      "durationMs": 14429
+    },
+    {
+      "id": "J38",
+      "title": "Retain unfinished conversation on close",
+      "target": "implemented_fluency",
+      "mode": "real_model",
+      "actions": [
+        "create_expense"
+      ],
+      "expected": "Closing and reopening chat retains the current clarification and draft.",
+      "status": "passed",
+      "steps": [
+        {
+          "message": "Paguei o almoço hoje na Carteira, alimentação.",
+          "httpStatus": 200,
+          "reply": {
+            "kind": "clarification",
+            "draft": {
+              "name": "almoço",
+              "dateText": "2026-12-05",
+              "accountName": "Carteira",
+              "categoryName": "alimentação"
+            },
+            "field": "amountCents",
+            "message": "How much did you spend in BRL?"
+          },
+          "before": {
+            "accounts": [
+              {
+                "id": "8a06d084-1662-4441-9ded-0667263f93c0",
+                "userId": "c7cc03b5-994b-49bc-8f10-ca5e95536b88",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "8a06d084-1662-4441-9ded-0667263f93c0",
+                "userId": "c7cc03b5-994b-49bc-8f10-ca5e95536b88",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          },
+          "after": {
+            "accounts": [
+              {
+                "id": "8a06d084-1662-4441-9ded-0667263f93c0",
+                "userId": "c7cc03b5-994b-49bc-8f10-ca5e95536b88",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886"
+              }
+            ],
+            "transactions": [],
+            "balances": [
+              {
+                "id": "8a06d084-1662-4441-9ded-0667263f93c0",
+                "userId": "c7cc03b5-994b-49bc-8f10-ca5e95536b88",
+                "name": "Carteira",
+                "initialBalance": 100,
+                "type": "CHECKING",
+                "color": "#12B886",
+                "currentBalance": 100
+              }
+            ]
+          }
+        }
+      ],
+      "finalState": {
+        "accounts": [
+          {
+            "id": "8a06d084-1662-4441-9ded-0667263f93c0",
+            "userId": "c7cc03b5-994b-49bc-8f10-ca5e95536b88",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886"
+          }
+        ],
+        "transactions": [],
+        "balances": [
+          {
+            "id": "8a06d084-1662-4441-9ded-0667263f93c0",
+            "userId": "c7cc03b5-994b-49bc-8f10-ca5e95536b88",
+            "name": "Carteira",
+            "initialBalance": 100,
+            "type": "CHECKING",
+            "color": "#12B886",
+            "currentBalance": 100
+          }
+        ]
+      },
+      "evidence": [
+        "evidence/J38-01-reopened.png",
+        "evidence/J38-01-final.png"
+      ],
+      "consoleErrors": [],
+      "durationMs": 14666
+    }
+  ]
+}

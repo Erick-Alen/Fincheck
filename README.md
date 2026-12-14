@@ -37,9 +37,9 @@ This Chrome run used the local API and PostgreSQL with fictitious data. The dash
 
 </details>
 
-## Expense chat
+## Fincheck chat
 
-Expense chat is an independent extension developed after the `v1.0.0-jstack-course` baseline. Open **Registrar via chat** in the dashboard, describe one expense in Portuguese, and review the amount, date, account, and category before confirming.
+Fincheck chat is an independent extension developed after the `v1.0.0-jstack-course` baseline. Open the floating **+** menu in the dashboard and select **Fincheck chat**. Ask about balances, accounts, categories, or transactions in English or Portuguese. You can also add, edit, or delete one account or transaction per request. Review each change before confirming. If several records match, choose which one to review.
 
 Select a model that supports structured output in `api/.env`.
 
@@ -50,7 +50,49 @@ Select a model that supports structured output in `api/.env`.
 | `EXPENSE_CHAT_OLLAMA_URL` | Optional. Defaults to `http://127.0.0.1:11434`. | |
 | `EXPENSE_CHAT_GEMINI_API_KEY` | | Gemini API key, kept on the API server |
 
-Apply the Prisma migrations to your development database before starting the API. A local Ollama outage returns a retryable error and keeps the request local. With the Gemini adapter, the API sends the relevant message text to Gemini for interpretation. PostgreSQL remains responsible for the confirmed expense.
+Apply the Prisma migrations to your development database before starting the API. A local Ollama outage returns a retryable error and keeps the request local. With the Gemini adapter, the API sends the message and relevant pending draft fields to Gemini for interpretation. PostgreSQL remains responsible for the confirmed expense.
+
+### Conversation and confirmation
+
+| Request or interaction | Behavior |
+| --- | --- |
+| "Paguei R$ 30 hoje na Carteira." | Ask what was paid for. An account name cannot silently fill a missing expense description. A model-suggested account absent from the message cannot select an account or narrow a query; the chat keeps the current draft account or asks the user to choose when several are available. If the model reuses an account name or a category-only hint as the description, ask for clarification before preparing the change. A stated purpose such as "gastei no mercado" remains valid even when it also names a category. An explicit description reply resolves that ambiguity. |
+| "Registre um almoço de R$ 30 e um jantar de R$ 50." | Reject the compound request. The model must classify the complete request as `single` or `multiple`. The backend rejects `multiple` before preparing any operation. |
+| "Mude o valor e a data do almoço." | Treat the requested fields as one transaction edit. Multiple changed fields do not imply multiple operations. |
+| "Recebi por Freelance hoje na Carteira." followed by "R$ 88,35" | Retain the incomplete income draft, ask for the amount, and prepare the income after the answer. A focused clarification reply fills the requested field and preserves the other resolved fields; use the preview correction controls for additional changes. Switching between income and expense starts a new draft. |
+| "Paguei o almoço hoje na Carteira." without an amount | Ask for the amount. A value supplied by the model must match a recognized numeric monetary expression in the current message before it can populate a new entry. The model cannot fill a missing amount from a prompt example. |
+| "Na verdade foram R$ 50" while reviewing an expense | Interpret the correction against the pending expense, preserve unchanged fields, and show a fresh preview. The correction does not confirm or save the transaction. The **Edit details** form remains available. |
+| Close and reopen the chat | Preserve the conversation, pending preview, and incomplete clarification draft in the current dashboard session. Reloading the page or signing out clears this in-memory state. A retained preview still expires and is rechecked on confirmation. |
+
+The model remains an interpreter. It does not write financial records or confirm proposals. Its structured response includes a required `scope` (`single` or `multiple`) alongside the operation `kind`. A multiple-operation scope becomes `unsupported` before dispatch. Account edits also discard model-supplied type, color, name, or opening-balance values that are not supported by the message, preserving the current values instead of applying invented defaults. An absent or invalid scope is an interpretation error. Scope classification still depends on model interpretation, so compound-request refusal also needs real-model regression checks.
+
+Text correction currently applies to a pending expense creation. The chat does not retain general conversational memory or execute multi-action plans. Speech input, bulk mutations, and automatic rollback of sequences remain outside this feature.
+
+Amount grounding recognizes numeric BRL expressions such as `R$ 45,90`, `50 reais`, `gastei 30`, and a bare numeric answer when the chat asks for the amount. It handles Brazilian and English thousands and decimal separators. When no amount has been resolved and the wording does not provide a recognized numeric amount, including unsupported amounts written out as words, the chat asks for numeric clarification. Dates and account numbers alone do not establish an amount. This check applies to expense and income creation drafts.
+
+### Browser validation and findings
+
+The [initial browser validation report](docs/validation/2026-12-05-chat/report.md) preserves the original evidence. Playwright controlled a visible Chrome browser against the real frontend, API, PostgreSQL, and local Qwen3.5-4B model. The run used isolated fictitious users and checked previews, confirmed database changes, balances, and dashboard refreshes.
+
+The initial matrix contains **41 cases: 35 passed, three expectations diverged, and three interaction gaps were reproduced**. Two divergences were confirmed problems: a lunch-and-dinner request produced only a lunch preview, and a request without a description reused the account name as the expense description. The third involved ambiguous wording where "alimentação" could describe either the category or the purpose. No expense was saved in those failing cases because the previews were not confirmed.
+
+The fixes add explicit request-scope validation, grounded amounts and account changes, description clarification, incremental income drafts, text corrections for expense previews, and preservation of unfinished chat state. The [post-fix validation report](docs/validation/2026-12-05-chat-fixes/report.md) records the follow-up results and their limits. The baseline report remains unchanged so that the original findings are reviewable.
+
+After the corrections, **91 API tests, 20 frontend tests, and all 41 real-model browser journeys passed**. Both production builds and the scoped lint checks passed. The browser matrix used a warmed local model. A focused run observed a retryable HTTP 503 during prompt warmup, so these results do not establish cold-start reliability or a latency guarantee.
+
+The [action combination inventory](docs/chat-action-combinations.md) maps all 361 ordered pairs of the 19 current actions. It is a proposal for future sequence behavior, not a claim that those combinations execute today.
+
+Use three complementary checks for this feature:
+
+- API integration tests inject controlled interpretation results and verify real database effects, ownership, proposal expiry, rollback, and retries.
+- Frontend tests simulate HTTP responses and verify clarification, preview correction, cancellation, recovery, and preserved drafts.
+- Browser journeys with the real model verify that natural-language requests produce the expected interaction and financial effects. Assertions compare operations, values, dates, accounts, and state changes rather than exact generated wording.
+
+Recorded browser runs cover their listed scenarios. They do not establish 100% correctness, accuracy across arbitrary phrasing, or support for every device and browser. See each report for screenshots, traces, model configuration, reproduction steps, and untested cases.
+
+## Product backlog
+
+See the [action catalog](docs/action-catalog.md) for what Fincheck supports today and which actions the chat can handle. The [Fincheck backlog](docs/backlog.md) tracks account type customization and expense chat input improvements.
 
 ## API tests
 
@@ -124,19 +166,19 @@ To use the same production preview as the screenshots, run `npm run build` and t
 
 1. Open [the sign-up page](http://127.0.0.1:3000/register), or use port 3001 for the production preview. Register a sample user, such as `demo@example.test`.
 2. Select **Register a new account**. Create **Demo Checking** as a **Checking account** with an opening balance of **R$ 500,00**. Use **+ → New Account** to create **Demo Wallet** as **Cash** with **R$ 100,00**. Pick a different color for each account.
-3. Use **+ → New Recipe** to add income and **+ → New Expense** to add expenses. Enter the sample records below and check that the total reaches **R$ 1.660,00**. If values are blurred, click the eye next to **Total balance**.
+3. Use **+ → New Income** to add income and **+ → New Expense** to add expenses. Enter the sample records below and check that the total reaches **R$ 1.660,00**. If values are blurred, click the eye next to **Total balance**.
 
 | Transaction | Amount | Category | Account | Date |
 | --- | --- | --- | --- | --- |
 | Freelance payment | +R$ 1.200,00 | Freelance | Demo Checking | Today |
-| Weekly groceries | −R$ 85,50 | Mercado | Demo Checking | Today |
-| Metro ticket | −R$ 24,50 | Transporte | Demo Wallet | Today |
-| October transit pass | −R$ 30,00 | Transporte | Demo Checking | The 10th of the previous month |
+| Weekly groceries | −R$ 85,50 | Groceries | Demo Checking | Today |
+| Metro ticket | −R$ 24,50 | Transport | Demo Wallet | Today |
+| October transit pass | −R$ 30,00 | Transport | Demo Checking | The 10th of the previous month |
 
-4. Switch **Transactions** to **Receipts**, then **Expenses**. Open the funnel menu, select **Demo Wallet**, and click **Aplicar Filtros**. The current month shows only **Metro ticket**. Clear the account filter by selecting the wallet again. Test a year with no records, then select the appropriate year and month to find the transit pass. Reset the view to **Transactions** in the current month before continuing.
+4. Switch **Transactions** to **Income**, then **Expenses**. Open the funnel menu, select **Demo Wallet**, and click **Apply filters**. The current month shows only **Metro ticket**. Clear the account filter by selecting the wallet again. Test a year with no records, then select the appropriate year and month to find the transit pass. Reset the view to **Transactions** in the current month before continuing.
 5. Open **Weekly groceries**, change its amount to **R$ 90,00**, and save. Click **Demo Wallet**, rename it **Daily Cash**, and save without changing its **Opening balance**.
 6. Open **Metro ticket**, click the trash icon, and confirm. Add a **R$ 10,00** **Parking sample** expense to **Daily Cash** with today's date. Then open the **Daily Cash** account and use its trash icon to delete the sample account. Confirm that both the account and parking expense disappear and the total is **R$ 1.580,00**.
-7. Hide the amounts, reload, and check that they are still hidden. Reveal them, choose **Sair** in the profile menu, and sign back in. **Demo Checking**, **Freelance payment**, and the edited **Weekly groceries** remain on the dashboard.
+7. Hide the amounts, reload, and check that they are still hidden. Reveal them, choose **Sign out** in the profile menu, and sign back in. **Demo Checking**, **Freelance payment**, and the edited **Weekly groceries** remain on the dashboard.
 
 ## Attribution
 

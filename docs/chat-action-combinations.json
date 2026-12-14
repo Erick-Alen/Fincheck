@@ -1,0 +1,2194 @@
+{
+  "status": "proposed_not_implemented",
+  "scope": "two_actions_in_one_message",
+  "actions": [
+    "create_expense",
+    "delete_expense",
+    "create_income",
+    "delete_income",
+    "update_transaction",
+    "list_transactions",
+    "get_balance",
+    "list_accounts",
+    "list_categories",
+    "create_account",
+    "update_account",
+    "delete_account",
+    "show_amounts",
+    "hide_amounts",
+    "open_filters",
+    "view_profile",
+    "sign_out",
+    "sign_in",
+    "register"
+  ],
+  "pair_count": 361,
+  "pairs": [
+    {
+      "first": "create_expense",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "create_expense",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_expense",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_expense",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_expense",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_expense",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "delete_expense",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_expense",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_expense",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_expense",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_income",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "create_income",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_income",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_income",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_income",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_income",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "delete_income",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_income",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_income",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_income",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "update_transaction",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "update_transaction",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_transaction",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "update_transaction",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "update_transaction",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_transactions",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_transactions",
+      "second": "show_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "hide_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "list_transactions",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_transactions",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_transactions",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_transactions",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "get_balance",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "get_balance",
+      "second": "show_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "hide_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "get_balance",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "get_balance",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "get_balance",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "get_balance",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_accounts",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_accounts",
+      "second": "show_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "hide_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "list_accounts",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_accounts",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_accounts",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_accounts",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_categories",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "list_categories",
+      "second": "show_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "hide_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "list_categories",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "list_categories",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_categories",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "list_categories",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_account",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "create_account",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "create_account",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_account",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "create_account",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "update_account",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "update_account",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "update_account",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "update_account",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "update_account",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_account",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "list_transactions",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "get_balance",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "list_accounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "list_categories",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "show_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "hide_amounts",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "delete_account",
+      "second": "view_profile",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "delete_account",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_account",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "delete_account",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "show_amounts",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "show_amounts",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "show_amounts",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "show_amounts",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "show_amounts",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "show_amounts",
+      "second": "show_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "show_amounts",
+      "second": "hide_amounts",
+      "classification": "C",
+      "rule": "clarify_opposing_visibility_requests"
+    },
+    {
+      "first": "show_amounts",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "show_amounts",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "show_amounts",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "show_amounts",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "show_amounts",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "show_amounts",
+      "classification": "C",
+      "rule": "clarify_opposing_visibility_requests"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "hide_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "hide_amounts",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "open_filters",
+      "second": "create_expense",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "delete_expense",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "create_income",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "delete_income",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "update_transaction",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "list_transactions",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "get_balance",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "list_accounts",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "list_categories",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "create_account",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "update_account",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "delete_account",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "show_amounts",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "hide_amounts",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "view_profile",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "open_filters",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "open_filters",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "open_filters",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "view_profile",
+      "second": "create_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "delete_expense",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "create_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "delete_income",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "update_transaction",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "list_transactions",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "get_balance",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "list_accounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "list_categories",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "create_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "update_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "delete_account",
+      "classification": "P",
+      "rule": "validate_targets_and_confirm_each_write"
+    },
+    {
+      "first": "view_profile",
+      "second": "show_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "hide_amounts",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "open_filters",
+      "classification": "H",
+      "rule": "wait_for_manual_filter_handoff"
+    },
+    {
+      "first": "view_profile",
+      "second": "view_profile",
+      "classification": "S",
+      "rule": "sequential_reads_or_dashboard_controls"
+    },
+    {
+      "first": "view_profile",
+      "second": "sign_out",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "view_profile",
+      "second": "sign_in",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "view_profile",
+      "second": "register",
+      "classification": "T",
+      "rule": "session_action_must_run_last"
+    },
+    {
+      "first": "sign_out",
+      "second": "create_expense",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "delete_expense",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "create_income",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "delete_income",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "update_transaction",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "list_transactions",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "get_balance",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "list_accounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "list_categories",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "create_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "update_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "delete_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "show_amounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "hide_amounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "open_filters",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "view_profile",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "sign_out",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "sign_in",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_out",
+      "second": "register",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "create_expense",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "delete_expense",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "create_income",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "delete_income",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "update_transaction",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "list_transactions",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "get_balance",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "list_accounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "list_categories",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "create_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "update_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "delete_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "show_amounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "hide_amounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "open_filters",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "view_profile",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "sign_out",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "sign_in",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "sign_in",
+      "second": "register",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "create_expense",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "delete_expense",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "create_income",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "delete_income",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "update_transaction",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "list_transactions",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "get_balance",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "list_accounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "list_categories",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "create_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "update_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "delete_account",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "show_amounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "hide_amounts",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "open_filters",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "view_profile",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "sign_out",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "sign_in",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    },
+    {
+      "first": "register",
+      "second": "register",
+      "classification": "X",
+      "rule": "session_ends_before_second_step"
+    }
+  ]
+}

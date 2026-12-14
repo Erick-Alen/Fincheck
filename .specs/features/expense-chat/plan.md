@@ -8,9 +8,9 @@ The first release adds a text chat in the signed-in dashboard. It creates one ex
 
 ## Flow
 
-1. The dashboard (exists) sends a message such as “Gastei R$ 45,90 no almoço ontem” to the chat API (new). The API takes the user identity from the existing JWT guard and asks the model to extract a structured intent. Supported results are an expense draft or an unsupported request.
-2. The chat API (new) validates the model output at runtime and resolves dates, accounts and categories against Fincheck data scoped to the signed-in user. The intent extractor uses the deployment's configured model through the provider adapter. The model receives the relevant chat text. The server handles database lookups and renders candidate data without sending search results, balances, or credentials to the model. When a field is missing or ambiguous, the dashboard asks for it and carries the structured draft into the next request. The API validates that draft again.
-3. The chat API saves a short-lived, immutable proposal once it has a complete create payload. The dashboard shows the description, amount, date, account, and category, with **Confirmar** and **Cancelar**. Cancel dismisses the card and discards the local draft.
+1. The dashboard (exists) opens the chat from **Record via chat** in the floating **+** menu and sends a message such as “Gastei R$ 45,90 no almoço ontem” to the chat API (new). The API takes the user identity from the existing JWT guard and asks the model to extract a structured intent. Supported results are an expense draft or an unsupported request.
+2. The chat API (new) validates the model output at runtime and resolves dates, accounts and categories against Fincheck data scoped to the signed-in user. The intent extractor uses the deployment's configured model through the provider adapter. The model receives the relevant chat text. The server handles database lookups and renders candidate data without sending search results, balances, or credentials to the model. The model derives a description from the stated purchase and may suggest a category from its purpose. When the message omits the account and the user has exactly one, the API uses it in the preview. When the user has no accounts, **Create an account** opens the shared account form inside the chat, then resumes the draft with the new account. When a required field still cannot be resolved, the dashboard asks for it and carries the structured draft into the next request. The API validates that draft again.
+3. The chat API saves a short-lived, immutable proposal once it has a complete create payload. The dashboard shows the description, amount, date, account, and category, with **Confirm** and **Cancel**. Cancel dismisses the card and discards the local draft.
 4. The confirm route accepts the proposal ID. Within one database transaction, it locks the user's proposal, checks expiry and current data, and applies the write using the transaction domain rules from `TransactionsService` (exists). The service and repository path must support the same database transaction. For creation, the server revalidates that the account and expense category still match the preview and belong to the current user. The same commit stores the outcome for retries.
 5. Once the API returns a committed result, the dashboard reports the outcome and invalidates transaction and bank-account queries, as the existing transaction modals do. A transaction appears in the list when it matches the current filters.
 
@@ -39,7 +39,7 @@ The routes use the existing authenticated API and its HTTP error envelope. Error
 
 | Route | In | Out | Status |
 | --- | --- | --- | --- |
-| `POST /transaction-chat/messages` | Message, browser time zone, and optional draft plus any prompted field or account or category selection | Clarification with draft, proposal preview, or unsupported intent | 200 result, 400 invalid request, 401 unauthenticated, 429 rate limited, 503 model unavailable |
+| `POST /transaction-chat/messages` | Message, browser time zone, and optional draft plus any prompted field or account or category selection | Clarification with draft and optional account creation action, proposal preview, or unsupported intent | 200 result, 400 invalid request, 401 unauthenticated, 429 rate limited, 503 model unavailable |
 | `POST /transaction-chat/proposals/:proposalId/confirm` | Proposal ID | Committed outcome with action and transaction ID | 200 result, 400 malformed ID, 401 unauthenticated, 404 unknown or foreign proposal, 409 expired or stale proposal, 500 write failure |
 
 ## Landing
@@ -66,7 +66,7 @@ The routes use the existing authenticated API and its HTTP error envelope. Error
 
 1. WHEN the user opens a new chat THEN the dashboard SHALL show an empty composer with a sample expense request.
 2. WHILE interpreting a message or confirming a proposal, the dashboard SHALL show the pending state and disable the corresponding submit control.
-3. IF a required expense field is missing or has multiple plausible matches THEN the dashboard SHALL ask the user to resolve it before showing a confirmation card.
+3. IF a required expense field remains unresolved or has multiple plausible matches THEN the dashboard SHALL ask the user to resolve it before showing a confirmation card.
 4. WHEN a valid create request is complete THEN the dashboard SHALL display a preview with description, amount, date, account, and category.
 5. WHILE a proposal is pending, the system SHALL leave the transaction data unchanged.
 6. WHEN the user confirms a valid create proposal THEN the API SHALL persist exactly one `OUTCOME` transaction with the proposed fields.
@@ -107,7 +107,7 @@ The routes use the existing authenticated API and its HTTP error envelope. Error
 
 | Excluded | Why |
 | --- | --- |
-| Deletion, income, edits, transfers, and account or category management | This release records expenses. A follow-up will reuse the preview and confirmation flow for deletion. |
+| Deletion, income, edits, transfers, and account or category management | This first release records expenses. The [conversational rollout](../../ai-capabilities.md#rollout) adds deletion through the same preview and confirmation flow. |
 | Bulk, scheduled, or recurring actions | Each preview corresponds to one expense. |
 | Undo and chat history across reloads | This workflow only needs in-session draft context and a confirmed receipt for retries. |
 | Messaging-platform or bank integrations | The entry point is the authenticated Fincheck dashboard. |
@@ -116,7 +116,7 @@ The routes use the existing authenticated API and its HTTP error envelope. Error
 
 | Assumption | Chosen default | Rationale | Confirmed? |
 | --- | --- | --- | --- |
-| Language and dates | Brazilian Portuguese and BRL. Resolve relative dates in the browser's reported time zone and pass the resolved calendar date using the existing transaction form's date convention. Ask for the date if absent. | Fits the dashboard's BRL display and keeps relative dates predictable around midnight. | n |
+| Language and dates | English UI, English or Brazilian Portuguese messages, and BRL. Resolve relative dates in the browser's reported time zone and pass the resolved calendar date using the existing transaction form's date convention. Ask for the date if absent. | Fits the dashboard's BRL display and keeps relative dates predictable around midnight. | n |
 | Confirmation | Require an explicit button press to create the expense. | Lets the user verify inferred fields before committing the expense. | n |
 | Proposal lifetime | 15 minutes to confirm and 24 hours of receipt retention after commit. Remove expired records after their respective windows. | Covers short interruptions and lost responses while limiting storage of financial details in proposals. These are provisional defaults. | n |
 | Model and operations | Use Ollama locally or Gemini for hosted inference. Start with 10 messages per user per minute per API instance and a 30-second provider timeout. Tune those defaults and choose the deployment model after trials with fictitious Portuguese requests. | Preserves the API contract while comparing field extraction and ambiguity handling with representative inputs. | n |

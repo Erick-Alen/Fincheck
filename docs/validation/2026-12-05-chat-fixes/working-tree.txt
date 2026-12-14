@@ -1,0 +1,65 @@
+ M .specs/ai-capabilities.md
+ M .specs/features/expense-chat/plan.md
+ M README.md
+ M api/prisma/schema.prisma
+ M api/src/modules/auth/auth.service.ts
+ M api/src/modules/bank-accounts/bank-accounts.module.ts
+ M api/src/modules/bank-accounts/bank-accounts.service.ts
+ M api/src/modules/categories/categories.service.ts
+ M api/src/modules/transaction-chat/chat-message.dto.ts
+ M api/src/modules/transaction-chat/expense-chat.spec.ts
+ M api/src/modules/transaction-chat/expense-date.ts
+ M api/src/modules/transaction-chat/expense-intent.ts
+ M api/src/modules/transaction-chat/expense-model.provider.ts
+ M api/src/modules/transaction-chat/transaction-chat.module.ts
+ M api/src/modules/transaction-chat/transaction-chat.service.ts
+ M api/src/modules/transactions/transactions.controller.ts
+ M api/src/modules/transactions/transactions.service.ts
+ M api/src/modules/transactions/validate-transaction-ownership.service.ts
+ M api/src/shared/database/repositories/bank-accounts.repository.ts
+ M api/src/shared/database/repositories/transactions.repository.ts
+ M frontend/src/app/config/constants.ts
+ M frontend/src/app/services/bankAccountsService/create.ts
+ M frontend/src/app/services/expenseChatService.ts
+ M frontend/src/app/services/transactionsService/getAll.ts
+ M frontend/src/app/utils/formatDate.ts
+ M frontend/src/view/Layouts/AuthLayout.tsx
+ M frontend/src/view/components/InputCurrency.tsx
+ M frontend/src/view/components/UserMenu.tsx
+ M frontend/src/view/pages/Dashboard/Dashboard.test.tsx
+ M frontend/src/view/pages/Dashboard/components/DashboardContext/index.tsx
+ M frontend/src/view/pages/Dashboard/components/ExpenseChat/index.tsx
+ M frontend/src/view/pages/Dashboard/components/Fab/index.tsx
+ M frontend/src/view/pages/Dashboard/components/Transactions/FiltersModal/index.tsx
+ M frontend/src/view/pages/Dashboard/components/Transactions/TransactionTypeDropdown.tsx
+ M frontend/src/view/pages/Dashboard/components/Transactions/index.tsx
+ M frontend/src/view/pages/Dashboard/components/Transactions/useTransactionsController.ts
+ M frontend/src/view/pages/Dashboard/index.tsx
+ M frontend/src/view/pages/Dashboard/modals/EditTransactionModal/index.tsx
+ M frontend/src/view/pages/Dashboard/modals/NewAccountModal/index.tsx
+ M frontend/src/view/pages/Dashboard/modals/NewAccountModal/useNewAccountModalController.ts
+ M frontend/src/view/pages/Dashboard/modals/NewTransactionModal/index.tsx
+ M frontend/src/view/pages/Login/index.tsx
+ M frontend/src/view/pages/Register/index.tsx
+?? api/prisma/migrations/20261204120000_add_expense_chat_delete_action/
+?? api/prisma/migrations/20261204173000_expand_chat_actions/
+?? api/src/modules/categories/default-categories.ts
+?? api/src/modules/transaction-chat/account-intent.ts
+?? api/src/modules/transaction-chat/chat-action-payload.ts
+?? api/src/modules/transaction-chat/chat-actions.service.ts
+?? api/src/modules/transaction-chat/chat-period.spec.ts
+?? api/src/modules/transaction-chat/chat-period.ts
+?? api/src/modules/transaction-chat/chat-queries.ts
+?? api/src/modules/transaction-chat/expense-amount.spec.ts
+?? api/src/modules/transaction-chat/expense-amount.ts
+?? api/src/modules/transaction-chat/expense-intent.spec.ts
+?? api/src/modules/transaction-chat/prepare-expense-deletion.ts
+?? api/src/shared/dates/
+?? docs/action-catalog.md
+?? docs/backlog.md
+?? docs/chat-action-combinations.json
+?? docs/chat-action-combinations.md
+?? docs/generate-chat-action-matrix.py
+?? docs/validation/
+?? frontend/src/view/pages/Dashboard/components/ExpenseChat/ExpenseDetailsForm.tsx
+?? frontend/src/view/pages/Dashboard/modals/NewAccountModal/NewAccountForm.tsx
