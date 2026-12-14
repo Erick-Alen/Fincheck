@@ -25,14 +25,21 @@ const paletteColors: readonly [string, RegExp][] = [
   ['#FFFFFF', /\b(white|branc[oa])\b/i],
 ];
 
+const trailingLowerColor = /\s+(?:gr[ae]y|cinza|red|vermelh[oa]|pink|rosa|magenta|lil[áa]s|purple|violet|rox[oa]|violeta|indigo|[íi]ndigo|blue|azul|cyan|ciano|teal|turquesa|green|verde|lime|lima|yellow|gold|amarel[oa]|dourad[oa]|orange|laranja|black|pret[oa]|white|branc[oa])$/u;
+
 export function accountChangesFromMessage(message: string, intent: ModelExpenseIntent) {
-  const name = statedAccountName(message, intent.name);
-  const accountLabel = name ?? statedAccountName(message, intent.accountName);
+  const hasColorKeyword = /\b(color|colour|cor)\b/i.test(message);
+  const stripTrailingColor = (value?: string) =>
+    intent.kind === 'create_account' && !hasColorKeyword && value
+      ? value.replace(trailingLowerColor, '').trim() || value
+      : value;
+  const name = stripTrailingColor(statedAccountName(message, intent.name));
+  const accountName = stripTrailingColor(statedAccountName(message, intent.accountName));
+  const accountLabel = name ?? accountName;
   const mentionedTypes = accountTypes.filter(([, expression]) => expression.test(message));
   const type = mentionedTypes.length === 1 ? mentionedTypes[0][0] : mentionedTypes.find(([value]) => value === intent.accountType)?.[0];
   const changingType = intent.kind === 'create_account' || /\b(type|tipo)\b|\bconta\s+(?:de\s+)?(?:investimentos?|dinheiro|esp[ée]cie|corrente)\b|\b(?:checking|investment|cash)\s+account\b/i.test(message);
   const colors = message.match(/#[0-9a-f]{6}\b/gi) ?? [];
-  const hasColorKeyword = /\b(color|colour|cor)\b/i.test(message);
   const colorSearchText = accountLabel
     ? message.replace(new RegExp(accountLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ')
     : message;
@@ -56,6 +63,7 @@ export function accountChangesFromMessage(message: string, intent: ModelExpenseI
       : undefined;
   return {
     name,
+    ...(intent.kind === 'create_account' ? { accountName } : {}),
     accountType: changingType ? type : undefined,
     color,
     openingCents,

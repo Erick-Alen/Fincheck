@@ -307,7 +307,7 @@ describe('Expense chat', () => {
     ]);
 
     extract.mockResolvedValueOnce({
-      scope: 'single', kind: 'create_account', name: 'Nubank',
+      scope: 'single', kind: 'create_account', name: 'Nubank roxa', accountName: 'Nubank roxa', color: '#800080',
     });
     const spokenZero = await prepare({
       timeZone,
