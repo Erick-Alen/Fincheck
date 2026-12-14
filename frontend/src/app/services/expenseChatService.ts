@@ -80,4 +80,12 @@ export const expenseChatService = {
   async confirm(proposalId: string) {
     await httpClient.post(`/transaction-chat/proposals/${proposalId}/confirm`);
   },
+
+  async transcribe(audio: Blob, signal?: AbortSignal) {
+    const formData = new FormData();
+    const extension = audio.type.toLowerCase().includes('mp4') ? 'mp4' : 'webm';
+    formData.append('audio', audio, `dictation.${extension}`);
+    const { data } = await httpClient.post<{ text: string }>('/transaction-chat/transcriptions', formData, { signal });
+    return data;
+  },
 };

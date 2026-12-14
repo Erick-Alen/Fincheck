@@ -33,6 +33,40 @@ const confirmation: Record<Proposal['action'], { label: string; done: string }> 
 };
 
 const formatBrl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const RECORDING_LIMIT_MS = 30_000;
+const MAX_MESSAGE_LENGTH = 1_000;
+const AUDIO_MIME_CANDIDATES = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4',
+] as const;
+
+function pickSupportedAudioMime(): string | undefined {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+    typeof MediaRecorder === 'undefined'
+  ) {
+    return undefined;
+  }
+  if (typeof MediaRecorder.isTypeSupported !== 'function') {
+    return 'audio/webm';
+  }
+  return AUDIO_MIME_CANDIDATES.find(candidate => MediaRecorder.isTypeSupported(candidate));
+}
+
+function MicrophoneIcon() {
+  return (
+    <svg aria-hidden='true' viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round'>
+      <rect x='9' y='2' width='6' height='11' rx='3' />
+      <path d='M5 10a7 7 0 0 0 14 0' />
+      <line x1='12' y1='17' x2='12' y2='22' />
+      <line x1='8' y1='22' x2='16' y2='22' />
+    </svg>
+  );
+}
 
 function ProposalPreview({ proposal }: { proposal: Proposal }) {
   const fields = proposal.kind === 'action_proposal' ? proposal.fields : [
@@ -67,8 +101,20 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const [followUp, setFollowUp] = useState<Clarification | ExpenseSelection | ActionSelection | DashboardChatReply>();
   const [proposal, setProposal] = useState<Proposal>();
   const [pending, setPending] = useState<'message' | 'confirm'>();
+  const [dictation, setDictation] = useState<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
+  const [remainingSeconds, setRemainingSeconds] = useState(30);
   const [error, setError] = useState('');
   const conversation = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
+  const messageRef = useRef(message);
+  messageRef.current = message;
+  const attemptRef = useRef(0);
+  const canceledAttemptRef = useRef<number>();
+  const streamRef = useRef<MediaStream>();
+  const recorderRef = useRef<MediaRecorder>();
+  const abortRef = useRef<AbortController>();
+  const stopTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const tickTimerRef = useRef<ReturnType<typeof setInterval>>();
   const queryClient = useQueryClient();
   const { signOut } = useAuth();
   const navigate = useNavigate();
@@ -76,6 +122,217 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const clarification = followUp?.kind === 'clarification' ? followUp : undefined;
   const selection = followUp?.kind === 'expense_selection' ? followUp : undefined;
   const deleting = proposal?.action.startsWith('DELETE_');
+  const dictating = dictation !== 'idle';
+
+  function clearDictationTimers() {
+    if (stopTimerRef.current) {
+      clearTimeout(stopTimerRef.current);
+      stopTimerRef.current = undefined;
+    }
+    if (tickTimerRef.current) {
+      clearInterval(tickTimerRef.current);
+      tickTimerRef.current = undefined;
+    }
+  }
+
+  function stopStreamTracks(stream?: MediaStream) {
+    stream?.getTracks().forEach(track => track.stop());
+    if (stream === streamRef.current) {
+      streamRef.current = undefined;
+    }
+  }
+
+  function abandonDictation() {
+    const activeAttempt = attemptRef.current;
+    attemptRef.current += 1;
+    canceledAttemptRef.current = activeAttempt;
+    clearDictationTimers();
+    const activeRecorder = recorderRef.current;
+    recorderRef.current = undefined;
+    if (activeRecorder && activeRecorder.state !== 'inactive') {
+      try {
+        activeRecorder.stop();
+      } catch {
+        // Ignore recorder state races on teardown
+      }
+    }
+    stopStreamTracks(streamRef.current);
+    abortRef.current?.abort();
+    abortRef.current = undefined;
+    setDictation('idle');
+  }
+
+  useEffect(() => {
+    if (!open) {
+      abandonDictation();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => () => {
+    abandonDictation();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function stopDictation() {
+    clearDictationTimers();
+    const activeRecorder = recorderRef.current;
+    if (activeRecorder && activeRecorder.state !== 'inactive') {
+      activeRecorder.stop();
+    }
+  }
+
+  async function startDictation() {
+    if (pending || dictation !== 'idle') {
+      return;
+    }
+    const supportedMime = pickSupportedAudioMime();
+    if (!supportedMime) {
+      setError('Audio recording format is not supported in this browser. Type your request instead.');
+      composerInputRef.current?.focus();
+      return;
+    }
+
+    const currentAttempt = attemptRef.current + 1;
+    attemptRef.current = currentAttempt;
+    setError('');
+    setDictation('requesting');
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      if (attemptRef.current !== currentAttempt) {
+        return;
+      }
+      setDictation('idle');
+      const name = err instanceof DOMException ? err.name : (err as { name?: string })?.name;
+      setError(
+        name === 'NotAllowedError' || name === 'PermissionDeniedError'
+          ? 'Microphone permission was denied. Type your request instead.'
+          : 'Could not access the microphone. Type your request instead.',
+      );
+      composerInputRef.current?.focus();
+      return;
+    }
+
+    if (attemptRef.current !== currentAttempt) {
+      stopStreamTracks(stream);
+      return;
+    }
+
+    streamRef.current = stream;
+    const chunks: Blob[] = [];
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: supportedMime });
+    } catch {
+      stopStreamTracks(stream);
+      setDictation('idle');
+      setError('Could not record from the microphone. Type your request instead.');
+      composerInputRef.current?.focus();
+      return;
+    }
+
+    recorderRef.current = recorder;
+    recorder.ondataavailable = event => {
+      if (event.data && event.data.size > 0) {
+        chunks.push(event.data);
+      }
+    };
+
+    recorder.onerror = () => {
+      if (attemptRef.current !== currentAttempt) {
+        return;
+      }
+      attemptRef.current += 1;
+      canceledAttemptRef.current = currentAttempt;
+      clearDictationTimers();
+      recorderRef.current = undefined;
+      stopStreamTracks(stream);
+      setDictation('idle');
+      setError('Could not record from the microphone. Type your request instead.');
+      composerInputRef.current?.focus();
+    };
+
+    recorder.onstop = () => {
+      clearDictationTimers();
+      recorderRef.current = undefined;
+      stopStreamTracks(stream);
+
+      if (attemptRef.current !== currentAttempt || canceledAttemptRef.current === currentAttempt) {
+        return;
+      }
+
+      const clip = new Blob(chunks, { type: recorder.mimeType || supportedMime });
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setDictation('transcribing');
+
+      void expenseChatService.transcribe(clip, controller.signal).then(
+        ({ text }) => {
+          if (attemptRef.current !== currentAttempt) {
+            return;
+          }
+          abortRef.current = undefined;
+          const clean = text.trim();
+          const prior = messageRef.current;
+          const separator = prior.length > 0 && !/\s$/.test(prior) ? ' ' : '';
+          const combined = prior + separator + clean;
+          if (combined.length > MAX_MESSAGE_LENGTH) {
+            setDictation('idle');
+            setError('Transcript exceeds the 1,000-character limit. Shorten your message or type instead.');
+            composerInputRef.current?.focus();
+            return;
+          }
+          messageRef.current = combined;
+          setMessage(combined);
+          setError('');
+          setDictation('idle');
+          composerInputRef.current?.focus();
+        },
+        failure => {
+          if (attemptRef.current !== currentAttempt) {
+            return;
+          }
+          abortRef.current = undefined;
+          setDictation('idle');
+          const status = isAxiosError(failure) ? failure.response?.status : undefined;
+          if (status === 401) {
+            signOut();
+            return;
+          }
+          setError(
+            status === 429
+              ? 'Dictation limit reached. Try again shortly or type your request.'
+              : status === 400
+                ? 'No clear speech was detected. Try again or type your request.'
+                : 'Could not transcribe audio. Try again or type your request.',
+          );
+          composerInputRef.current?.focus();
+        },
+      );
+    };
+
+    try {
+      setRemainingSeconds(30);
+      setDictation('recording');
+      recorder.start();
+      tickTimerRef.current = setInterval(() => {
+        setRemainingSeconds(previous => (previous > 1 ? previous - 1 : 0));
+      }, 1_000);
+      stopTimerRef.current = setTimeout(() => {
+        stopDictation();
+      }, RECORDING_LIMIT_MS);
+    } catch {
+      clearDictationTimers();
+      recorderRef.current = undefined;
+      stopStreamTracks(stream);
+      setDictation('idle');
+      setError('Could not record from the microphone. Type your request instead.');
+      composerInputRef.current?.focus();
+    }
+  }
 
   useEffect(() => {
     const log = conversation.current;
@@ -186,6 +443,9 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (dictating) {
+      return;
+    }
     const text = message.trim();
     if (text) {
       const draft = proposal?.kind === 'proposal' && proposal.action === 'CREATE_EXPENSE'
@@ -199,12 +459,32 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     }
   }
 
+  const countdown = `0:${String(remainingSeconds).padStart(2, '0')}`;
+
   const composer = (
-    <form onSubmit={submit} className='flex gap-2'>
-      <input aria-label='Describe your request' placeholder={proposal ? 'Describe a correction' : 'Describe your request'} value={message} maxLength={1000}
-        disabled={!!pending} onChange={event => setMessage(event.target.value)}
-        className='min-w-0 flex-1 rounded-2xl border border-gray-300 px-3 text-sm focus:border-teal-700 focus:outline-none' />
-      <Button type='submit' aria-label='Send' isPending={pending === 'message'} disabled={!message.trim() || !!pending} className='px-4'>Send</Button>
+    <form onSubmit={submit} className='flex flex-wrap items-center gap-2'>
+      <input ref={composerInputRef} aria-label='Describe your request'
+        placeholder={proposal ? 'Describe a correction' : 'Describe your request'} value={message} maxLength={MAX_MESSAGE_LENGTH}
+        disabled={!!pending || dictating} onChange={event => setMessage(event.target.value)}
+        className='h-12 min-w-0 flex-1 rounded-2xl border border-gray-300 px-3 text-sm focus:border-teal-700 focus:outline-none disabled:bg-gray-50' />
+      {dictation === 'recording' ? (
+        <>
+          <Button type='button' onClick={stopDictation} className='px-4'>Stop</Button>
+          <Button type='button' variant='ghost' onClick={abandonDictation} className='px-3'>Cancel</Button>
+        </>
+      ) : (
+        <>
+          <Button type='button' variant='ghost' aria-label='Start dictation'
+            disabled={!!pending || dictating} onClick={() => void startDictation()} className='px-3'>
+            <MicrophoneIcon />
+          </Button>
+          {dictating && (
+            <Button type='button' variant='ghost' onClick={abandonDictation} className='px-3'>Cancel</Button>
+          )}
+        </>
+      )}
+      <Button type='submit' aria-label='Send' isPending={pending === 'message'}
+        disabled={!message.trim() || !!pending || dictating} className='px-4'>Send</Button>
     </form>
   );
 
@@ -297,6 +577,8 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
           </div>
 
           {pending && <p role='status' className='text-sm text-gray-700'>{pending === 'message' ? 'Preparing response…' : 'Confirming change…'}</p>}
+          {!pending && dictation === 'recording' && <p role='status' className='text-sm text-teal-900'>Recording… {countdown}</p>}
+          {!pending && dictation === 'transcribing' && <p role='status' className='text-sm text-gray-700'>Transcribing…</p>}
           {error && <p role='alert' className='text-sm text-red-700'>{error}</p>}
 
           {creatingAccount && clarification ? (
@@ -329,22 +611,24 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
             />
           ) : proposal ? (
             <>
-            <div className='flex flex-wrap justify-end gap-2'>
-              <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
-                setProposal(undefined);
-                setFollowUp(undefined);
-                setMessage('');
-                setError('');
-                setEntries(previous => [...previous, { speaker: 'assistant', text: deleting ? 'Deletion canceled.' :
-                  proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
-              }}>Cancel</Button>
-              {proposal.action === 'CREATE_EXPENSE' && <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
-                setError('');
-                setEditing(true);
-              }}>Edit details</Button>}
-              <Button type='button' aria-label={confirmation[proposal.action].label} variant={deleting ? 'danger' : undefined}
-                isPending={pending === 'confirm'} onClick={() => void confirm()}>{confirmation[proposal.action].label}</Button>
-            </div>
+            {!dictating && (
+              <div className='flex flex-wrap justify-end gap-2'>
+                <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
+                  setProposal(undefined);
+                  setFollowUp(undefined);
+                  setMessage('');
+                  setError('');
+                  setEntries(previous => [...previous, { speaker: 'assistant', text: deleting ? 'Deletion canceled.' :
+                    proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
+                }}>Cancel</Button>
+                {proposal.action === 'CREATE_EXPENSE' && <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
+                  setError('');
+                  setEditing(true);
+                }}>Edit details</Button>}
+                <Button type='button' aria-label={confirmation[proposal.action].label} variant={deleting ? 'danger' : undefined}
+                  isPending={pending === 'confirm'} onClick={() => void confirm()}>{confirmation[proposal.action].label}</Button>
+              </div>
+            )}
             {proposal.action === 'CREATE_EXPENSE' && composer}
             </>
           ) : (
