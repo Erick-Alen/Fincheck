@@ -1,11 +1,21 @@
-import { Link } from 'react-router-dom';
-import { Input } from '../../components/Input';
-import { Button } from '../../components/Button';
-import { useLoginController } from './useLoginController';
+import { Link, useLocation } from 'react-router-dom';
 import { routes } from '@/router/routes';
+import { Button } from '../../components/Button';
+import { Input } from '../../components/Input';
+import { useLoginController } from './useLoginController';
+
+function extractResetMessage(state: unknown): string | undefined {
+  if (state !== null && typeof state === 'object' && 'resetMessage' in state && typeof state.resetMessage === 'string') {
+    return state.resetMessage;
+  }
+  return undefined;
+}
 
 const Login = () => {
   const { onSubmit, register, errors, isPending } = useLoginController();
+  const location = useLocation();
+  const resetMessage = extractResetMessage(location.state);
+
   return (
     <>
       <header className='w-full flex flex-col items-center gap-4 text-center'>
@@ -22,7 +32,15 @@ const Login = () => {
           </Link>
         </p>
       </header>
-      <form className='w-full flex flex-col gap-4 mt-16' onSubmit={onSubmit}>
+      {resetMessage && (
+        <div
+          role='status'
+          className='mt-6 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900'
+        >
+          {resetMessage}
+        </div>
+      )}
+      <form className='w-full flex flex-col gap-4 mt-10' onSubmit={onSubmit}>
         <Input
           {...register('email')}
           error={errors.email?.message}
@@ -35,6 +53,14 @@ const Login = () => {
           placeholder='Password'
           type='password'
         />
+        <div className='flex justify-end'>
+          <Link
+            to={routes.forgotPassword}
+            className='text-sm font-medium text-teal-900 tracking-[-0.5px]'
+          >
+            Forgot password?
+          </Link>
+        </div>
         <Button
           isPending={isPending}
           type='submit'
