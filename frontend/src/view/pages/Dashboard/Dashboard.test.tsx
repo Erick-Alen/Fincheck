@@ -241,6 +241,40 @@ describe('Fincheck chat', () => {
     expect(handleChat.mock.calls.map(([config]) => config.url)).toEqual([messagePath, '/transaction-chat/proposals/account-proposal/confirm']);
   });
 
+  it('displays readable account colors instead of raw hex codes in options and preview', async () => {
+    const handleChat = vi.fn<AxiosAdapter>(async config => reply(config, {
+      kind: 'action_options',
+      message: 'Which account type should I use?',
+      options: [
+        {
+          kind: 'action_proposal',
+          action: 'CREATE_ACCOUNT',
+          proposalId: 'acc-cash',
+          message: 'Review the new account.',
+          fields: [
+            { label: 'Account', detail: 'PicPay' },
+            { label: 'Type', detail: 'Cash' },
+            { label: 'Opening balance', detail: 'R$ 16.000,00' },
+            { label: 'Color', detail: '#00FF00' },
+          ],
+        },
+      ],
+    }));
+    const { user } = await renderApp({ handleChat });
+    const { dialog, composer, send } = await openChat(user);
+    await user.type(composer, 'Crie uma conta PicPay com valor inicial de 16 mil reais na cor verde');
+    await user.click(send);
+
+    const optionBtn = await dialog.findByRole('button', { name: /PicPay.*Cash.*Green/ });
+    expect(optionBtn).toBeVisible();
+    expect(dialog.queryByText(/#00FF00/i)).not.toBeInTheDocument();
+
+    await user.click(optionBtn);
+    expect(await dialog.findByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(dialog.getByText('Green')).toBeVisible();
+    expect(dialog.queryByText(/#00FF00/i)).not.toBeInTheDocument();
+  });
+
   it('requires selection and confirmation to delete an expense and refresh its balance', async () => {
     const transactions = [expense];
     const deleteProposal = { ...proposal, action: 'DELETE_EXPENSE', proposalId: 'delete-preview' };

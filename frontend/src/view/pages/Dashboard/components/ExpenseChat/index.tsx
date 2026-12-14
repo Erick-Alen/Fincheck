@@ -68,6 +68,34 @@ function MicrophoneIcon() {
   );
 }
 
+const COLOR_NAMES: Record<string, string> = {
+  '#868E96': 'Gray', '#808080': 'Gray',
+  '#FA5252': 'Red', '#FF0000': 'Red',
+  '#E64980': 'Pink', '#FFC0CB': 'Pink',
+  '#BE4BDB': 'Purple', '#7950F2': 'Purple', '#800080': 'Purple',
+  '#4C6EF5': 'Blue', '#228BE6': 'Blue', '#0000FF': 'Blue',
+  '#15AABF': 'Cyan', '#00FFFF': 'Cyan',
+  '#12B886': 'Teal', '#008080': 'Teal',
+  '#40C057': 'Green', '#00FF00': 'Green', '#008000': 'Green',
+  '#82C91E': 'Lime',
+  '#FAB005': 'Yellow', '#FFFF00': 'Yellow',
+  '#FD7E14': 'Orange', '#FFA500': 'Orange',
+  '#212529': 'Black', '#000000': 'Black',
+  '#FFFFFF': 'White',
+};
+
+function ColorBadge({ hex }: { hex: string }) {
+  const normalized = hex.trim().toUpperCase();
+  const label = COLOR_NAMES[normalized] ?? 'Custom color';
+  return (
+    <span className='inline-flex items-center gap-1.5'>
+      <span aria-hidden='true' className='inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-black/15'
+        style={{ backgroundColor: normalized }} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 function ProposalPreview({ proposal }: { proposal: Proposal }) {
   const fields = proposal.kind === 'action_proposal' ? proposal.fields : [
     { label: 'Expense', detail: proposal.preview.name },
@@ -80,7 +108,8 @@ function ProposalPreview({ proposal }: { proposal: Proposal }) {
     <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 break-words rounded-2xl bg-teal-50 p-4 text-sm text-gray-800'>
       {fields.map(field => (
         <div key={field.label} className='contents'>
-          <dt>{field.label}</dt><dd>{field.detail}</dd>
+          <dt>{field.label}</dt>
+          <dd>{field.label === 'Color' && /^#[0-9a-f]{6}$/i.test(field.detail) ? <ColorBadge hex={field.detail} /> : field.detail}</dd>
         </div>
       ))}
     </dl>
@@ -561,7 +590,16 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                         setProposal(option);
                         setEntries(previous => [...previous, { speaker: 'assistant', text: option.message }]);
                       }}>
-                      {option.fields.map(field => field.detail).join(' · ')}
+                      <span className='flex flex-wrap items-center gap-x-1.5 gap-y-0.5'>
+                        {option.fields.map((field, index) => (
+                          <span key={field.label} className='inline-flex items-center gap-1.5'>
+                            {index > 0 && <span aria-hidden='true'>·</span>}
+                            {field.label === 'Color' && /^#[0-9a-f]{6}$/i.test(field.detail)
+                              ? <ColorBadge hex={field.detail} />
+                              : field.detail}
+                          </span>
+                        ))}
+                      </span>
                     </Button>
                   </li>
                 ))}
