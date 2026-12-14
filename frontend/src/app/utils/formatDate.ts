@@ -1,4 +1,4 @@
-
-export const formatDate = (date: Date) => {
-  return Intl.DateTimeFormat('pt-br').format(date);
-}
+export const formatDate = (date: Date, timeZone?: string) =>
+  new Intl.DateTimeFormat('en-US', {
+    year: 'numeric', month: 'short', day: 'numeric', timeZone,
+  }).format(date);

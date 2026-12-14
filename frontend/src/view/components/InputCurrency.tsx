@@ -3,15 +3,17 @@ import { CrossCircledIcon } from '@radix-ui/react-icons';
 import { NumericFormat } from 'react-number-format';
 
 type InputCurrencyProps = {
+  ariaLabel?: string;
   error?: string;
   value?: string | number;
   onChange?(value: string): void;
 };
 
-export const InputCurrency = ({ error, onChange, value }: InputCurrencyProps) => {
+export const InputCurrency = ({ ariaLabel, error, onChange, value }: InputCurrencyProps) => {
   return (
     <div>
       <NumericFormat
+        aria-label={ariaLabel}
         decimalSeparator=','
         thousandSeparator='.'
         className={cn(

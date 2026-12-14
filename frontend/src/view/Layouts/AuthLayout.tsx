@@ -23,8 +23,7 @@ const AuthLayout = () => {
         <div className='bottom-8 absolute max-w-[500px] bg-white rounded-b-[32px] px-10 py-5 '>
           <Logo className='text-teal-900 h-8' />
           <p className='font-medium text-md text-gray-700 mt-2'>
-            Gerencie suas finanças pessoais de uma forma simples com o fincheck,
-            e o melhor, totalmente de graça!
+            Track your accounts, income, and expenses in one place.
           </p>
         </div>
       </div>

@@ -10,6 +10,9 @@ import {
 type DashboardContextProps = {
   valuesVisible: boolean;
   toggleValuesVisible: () => void;
+  setAmountsVisible: (visible: boolean) => void;
+  isFiltersModalOpen: boolean;
+  setIsFiltersModalOpen: (open: boolean) => void;
 
   isNewAccountModalOpen: boolean;
   openNewAccountModal: () => void;
@@ -32,6 +35,7 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   const [valuesVisible, setValuesVisible] = useState(
     () => localStorage.getItem(storageKeys.VALUES_VISIBLE) === 'true'
   );
+  const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
 
   //NEW TRANSACTION MODAL
   const [
@@ -60,11 +64,11 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
   const closeNewAccountModal = useCallback(() => {
     setIsNewAccountModalOpen(false)
   }, [])
-  const toggleValuesVisible = useCallback(() => {
-    const nextValue = !valuesVisible;
-    setValuesVisible(nextValue);
-    localStorage.setItem(storageKeys.VALUES_VISIBLE, JSON.stringify(nextValue));
-  }, [valuesVisible]);
+  const setAmountsVisible = useCallback((visible: boolean) => {
+    setValuesVisible(visible);
+    localStorage.setItem(storageKeys.VALUES_VISIBLE, JSON.stringify(visible));
+  }, []);
+  const toggleValuesVisible = useCallback(() => setAmountsVisible(!valuesVisible), [valuesVisible, setAmountsVisible]);
 
   //EDIT ACCOUNT MODAL
   const [isEditAccountModalOpen, setIsEditAccountModalOpen] = useState<boolean>(false);
@@ -83,6 +87,9 @@ export const DashboardProvider = ({ children }: { children: ReactNode }) => {
       value={{
         valuesVisible,
         toggleValuesVisible,
+        setAmountsVisible,
+        isFiltersModalOpen,
+        setIsFiltersModalOpen,
 
         isNewAccountModalOpen,
         openNewAccountModal,

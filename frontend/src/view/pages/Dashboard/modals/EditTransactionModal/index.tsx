@@ -52,7 +52,7 @@ export const EditTransactionModal = ({
   }
   return (
     <Modal
-      title={isIncome ? 'Edit Receipt' : 'Edit Expense'}
+      title={isIncome ? 'Edit Income' : 'Edit Expense'}
       open={open}
       onClose={onClose}
       rightAction={
@@ -64,7 +64,7 @@ export const EditTransactionModal = ({
       <form onSubmit={onSubmit}>
         <div className='mt-10 flex flex-col gap-4'>
           <span className='text-gray-600 tracking-[0.5px] text-xs'>
-            {isIncome ? 'Da receita' : 'Da despesa'}
+            Amount
           </span>
           <div className='flex items-center gap-2'>
             <span className='text-gray-600 tracking-[0.5px] text-lg'>R$</span>
@@ -85,7 +85,7 @@ export const EditTransactionModal = ({
           <Input
             error={errors.name?.message}
             type='text'
-            placeholder={isIncome ? 'Nome da receita' : 'Nome da despesa'}
+            placeholder={isIncome ? 'Income description' : 'Expense description'}
             {...register('name')}
           />
           <Controller
@@ -96,7 +96,7 @@ export const EditTransactionModal = ({
                 error={errors.categoryId?.message}
                 value={value}
                 onChange={onChange}
-                placeholder='Categoria'
+                placeholder='Category'
                 options={categories.map((category: Category) => ({
                   value: category.id,
                   label: category.name,
@@ -113,7 +113,7 @@ export const EditTransactionModal = ({
                 error={errors.bankAccountId?.message}
                 value={value}
                 onChange={onChange}
-                placeholder={isIncome ? 'Receber com' : 'Pagar com'}
+                placeholder={isIncome ? 'Deposit to' : 'Pay with'}
                 options={accounts.map((account: BankAccount) => ({
                   value: account.id,
                   label: account.name,

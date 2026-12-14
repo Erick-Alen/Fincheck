@@ -1,16 +1,16 @@
 export const MONTHS = [
     'Jan',
-    'Fev',
+    'Feb',
     'Mar',
-    'Abr',
-    'Mai',
+    'Apr',
+    'May',
     'Jun',
     'Jul',
-    'Ago',
-    'Set',
-    'Out',
+    'Aug',
+    'Sep',
+    'Oct',
     'Nov',
-    'Dez',
+    'Dec',
 ]
 
 export const QUERY_KEYS = {

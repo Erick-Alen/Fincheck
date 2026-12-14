@@ -13,7 +13,7 @@ export type TransactionsFilters = {
 export const getAll = async (filters: TransactionsFilters) => {
   // await sleep()
   const { data } = await httpClient.get<TransactionsResponse>('/transactions', {
-    params: filters
+    params: { ...filters, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
   });
   return data;
 }

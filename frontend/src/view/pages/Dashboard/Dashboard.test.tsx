@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
@@ -19,7 +19,7 @@ const account = {
   color: '#16836b',
 };
 
-const category = { id: 'food', name: 'Alimentação', icon: 'food', type: 'OUTCOME' };
+const category = { id: 'food', name: 'Food', icon: 'food', type: 'OUTCOME' };
 const expense: Transaction = {
   id: 'expense',
   name: 'Almoço',
@@ -47,20 +47,23 @@ const draft = { name: 'Almoço', amountCents: 4590, dateText: '2026-12-02' };
 const clarification = {
   kind: 'clarification',
   field: 'accountName',
-  message: 'Em qual conta devo registrar a despesa?',
+  message: 'Which account should I use?',
   options: [{ id: account.id, name: account.name }],
   draft,
 };
 
 const proposal = {
   kind: 'proposal',
+  action: 'CREATE_EXPENSE',
   proposalId: 'expense-proposal',
   preview: {
     name: 'Almoço',
     amountCents: 4590,
     date: '2026-12-02',
     account: 'Carteira',
-    category: 'Alimentação',
+    bankAccountId: account.id,
+    category: 'Food',
+    categoryId: category.id,
   },
 };
 
@@ -75,10 +78,14 @@ function reply(config: InternalAxiosRequestConfig, data: unknown, status = 200):
 async function renderApp({
   signedIn = true,
   transactions = [],
+  accounts = [account],
+  categories = [category],
   handleChat,
 }: {
   signedIn?: boolean;
   transactions?: Transaction[];
+  accounts?: (typeof account)[];
+  categories?: (typeof category)[];
   handleChat?: AxiosAdapter;
 } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -87,16 +94,22 @@ async function renderApp({
     if (config.url === '/users/me') {
       return reply(config, { name: 'Fincheck Test', email: 'fincheck@example.test' });
     }
+    if (config.url === '/bank-accounts' && config.method === 'post') {
+      const input = JSON.parse(config.data);
+      const created = { id: 'new-wallet', currentBalance: input.initialBalance, ...input };
+      accounts.push(created);
+      return reply(config, created, 201);
+    }
     if (config.url === '/bank-accounts') {
       const currentBalance = transactions.some(transaction => transaction.id === expense.id) ? 54.1 : 100;
-      return reply(config, [{ ...account, currentBalance }]);
+      return reply(config, accounts.map(item => item.id === account.id ? { ...item, currentBalance } : item));
     }
     if (config.url === '/transactions' && config.method === 'get') {
       const type = config.params?.type;
       return reply(config, type ? transactions.filter(transaction => transaction.type === type) : transactions);
     }
     if (config.url === '/categories') {
-      return reply(config, [category]);
+      return reply(config, categories);
     }
     if (config.url === `/transactions/${expense.id}` && config.method === 'delete') {
       const index = transactions.findIndex(transaction => transaction.id === expense.id);
@@ -133,9 +146,9 @@ async function renderApp({
   };
   // The router loads Dashboard and Login lazily on a cold start.
   if (signedIn) {
-    await screen.findByRole('button', { name: 'Registrar via chat' }, { timeout: 3000 });
+    await screen.findByRole('button', { name: 'Create a transaction or account' }, { timeout: 3000 });
   } else {
-    await screen.findByRole('heading', { name: 'Entre em sua conta' }, { timeout: 3000 });
+    await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 3000 });
   }
   return { adapter, user: userEvent.setup() };
 }
@@ -148,16 +161,157 @@ afterEach(() => {
 });
 
 async function openChat(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Registrar via chat' }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Registrar despesa' }));
+  await user.click(await screen.findByRole('button', { name: 'Create a transaction or account' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Fincheck chat' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Fincheck chat' }));
   return {
     dialog,
-    composer: dialog.getByRole('textbox', { name: 'Descreva a despesa' }),
-    send: dialog.getByRole('button', { name: 'Enviar' }),
+    composer: dialog.getByRole('textbox', { name: 'Describe your request' }),
+    send: dialog.getByRole('button', { name: 'Send' }),
   };
 }
 
-describe('Expense chat', () => {
+describe('Fincheck chat', () => {
+  it('shows dated results and uses existing dashboard and session controls', async () => {
+    const handleChat = vi.fn<AxiosAdapter>()
+      .mockImplementationOnce(async config => reply(config, {
+        kind: 'result', message: '2026-11-01 to 2026-11-30 · Expenses R$ 45,90',
+        rows: [{ label: 'Groceries', detail: '2026-11-15 · Carteira · R$ 45,90' }],
+      }))
+      .mockImplementationOnce(async config => reply(config, { kind: 'ui_action', action: 'hide_amounts', message: 'Hide amounts' }))
+      .mockImplementationOnce(async config => reply(config, { kind: 'ui_action', action: 'open_filters', message: 'Open filters' }))
+      .mockImplementationOnce(async config => reply(config, { kind: 'ui_action', action: 'register', message: 'Sign out and open registration' }));
+    const { user } = await renderApp({ handleChat });
+    async function sendChat(text: string, controls: Awaited<ReturnType<typeof openChat>>) {
+      await user.type(controls.composer, text);
+      await user.click(controls.send);
+    }
+    const initial = await openChat(user);
+    await sendChat('How much did I spend in November?', initial);
+    expect(await initial.dialog.findByText('Groceries')).toBeVisible();
+    expect(initial.dialog.getByText(/2026-11-15/)).toBeVisible();
+    await sendChat('Hide my balances', initial);
+    await user.click(await initial.dialog.findByRole('button', { name: 'Hide amounts' }));
+    expect(localStorage.getItem(storageKeys.VALUES_VISIBLE)).toBe('false');
+
+    const filtering = await openChat(user);
+    await sendChat('Open filters', filtering);
+    await user.click(await filtering.dialog.findByRole('button', { name: 'Open filters' }));
+    const filters = await screen.findByRole('dialog', { name: 'Filters' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(filters).not.toBeInTheDocument());
+
+    const registration = await openChat(user);
+    await sendChat('Register another account', registration);
+    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBe('fixture-token');
+    await user.click(await registration.dialog.findByRole('button', { name: 'Sign out and open registration' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/register'));
+    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    expect(handleChat.mock.calls.every(([config]) => config.url === messagePath)).toBe(true);
+  });
+
+  it('displays the linked transaction count before deleting an account', async () => {
+    const accounts = [account];
+    const handleChat = vi.fn<AxiosAdapter>(async config => {
+      if (config.url?.endsWith('/confirm')) {
+        accounts.pop();
+        return reply(config, { action: 'DELETE_ACCOUNT', bankAccountId: account.id });
+      }
+      return reply(config, {
+        kind: 'action_proposal', action: 'DELETE_ACCOUNT', proposalId: 'account-proposal',
+        message: 'Deleting this account will also delete its linked transactions.',
+        fields: [{ label: 'Account', detail: 'Carteira' }, { label: 'Linked transactions', detail: '2' }],
+      });
+    });
+    const { user } = await renderApp({ accounts, handleChat });
+    const { dialog, composer, send } = await openChat(user);
+    await user.type(composer, 'Delete the Carteira account');
+    await user.click(send);
+    const remove = await dialog.findByRole('button', { name: 'Delete account' });
+    expect(dialog.getByText('Linked transactions')).toBeVisible();
+    expect(dialog.getByText('2')).toBeVisible();
+    expect(accounts).toHaveLength(1);
+    await user.click(remove);
+    expect(await dialog.findByText('Account deleted.')).toBeVisible();
+    expect(handleChat.mock.calls.map(([config]) => config.url)).toEqual([messagePath, '/transaction-chat/proposals/account-proposal/confirm']);
+  });
+
+  it('requires selection and confirmation to delete an expense and refresh its balance', async () => {
+    const transactions = [expense];
+    const deleteProposal = { ...proposal, action: 'DELETE_EXPENSE', proposalId: 'delete-preview' };
+    const options = [
+      { ...proposal.preview, id: expense.id },
+      { ...proposal.preview, id: 'another-expense', account: 'Main account' },
+    ];
+    const deleteConfirmPath = '/transaction-chat/proposals/delete-preview/confirm';
+    const handleChat = vi.fn<AxiosAdapter>(async config => {
+      if (config.url === deleteConfirmPath) {
+        transactions.pop();
+        return reply(config, { action: 'DELETE_EXPENSE', transactionId: expense.id });
+      }
+      if (JSON.parse(config.data).deleteExpenseId === expense.id) {
+        return reply(config, deleteProposal);
+      }
+      return reply(config, { kind: 'expense_selection', message: 'Which expense should I delete?', options });
+    });
+    const { user } = await renderApp({ transactions, handleChat });
+    await screen.findByRole('button', { name: /Almoço/ });
+    await waitFor(() => expect(screen.getAllByText(/^R\$\s*54,10$/)).toHaveLength(2));
+    const { dialog, composer, send } = await openChat(user);
+    const request = 'Delete yesterday’s lunch expense';
+
+    await user.type(composer, request);
+    await user.click(send);
+    expect(dialog.queryByRole('button', { name: 'Delete expense' })).not.toBeInTheDocument();
+    await user.click(await dialog.findByRole('button', { name: /Almoço.*Carteira/ }));
+    await dialog.findByRole('button', { name: 'Delete expense' });
+    expect(dialog.queryByRole('button', { name: 'Edit details' })).not.toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(dialog.getByText('Deletion canceled.')).toBeVisible();
+    expect(handleChat.mock.calls.map(([config]) => config.url)).toEqual([messagePath, messagePath]);
+
+    await user.type(dialog.getByRole('textbox', { name: 'Describe your request' }), request);
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    await user.click(await dialog.findByRole('button', { name: /Almoço.*Carteira/ }));
+    await user.click(await dialog.findByRole('button', { name: 'Delete expense' }));
+    expect(await dialog.findByText('Expense deleted.')).toBeVisible();
+    expect(handleChat.mock.calls.at(-1)?.[0].url).toBe(deleteConfirmPath);
+    await user.click(dialog.getByRole('button', { name: 'Close chat' }));
+    expect(await screen.findByText('No transactions found')).toBeVisible();
+    await waitFor(() => expect(screen.getAllByText(/^R\$\s*100,00$/)).toHaveLength(2));
+  });
+
+  it('creates the first account inside the chat and resumes the original expense', async () => {
+    const route = vi.fn<AxiosAdapter>()
+      .mockImplementationOnce(async config => reply(config, {
+        ...clarification, message: 'Create an account to continue with this expense.',
+        options: [], action: 'create_account',
+      }))
+      .mockImplementationOnce(async config => reply(config, {
+        ...proposal, preview: { ...proposal.preview, account: 'Wallet' },
+      }));
+    const { user, adapter } = await renderApp({ accounts: [], handleChat: route });
+    const { dialog, composer, send } = await openChat(user);
+    await user.type(composer, message);
+    await user.click(send);
+    expect(await dialog.findByText('Create an account to continue with this expense.')).toBeVisible();
+
+    await user.click(dialog.getByRole('button', { name: 'Create an account' }));
+    await user.click(dialog.getByRole('button', { name: 'Back to chat' }));
+    expect(dialog.getByText(message)).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Create an account' }));
+    await user.type(dialog.getByRole('textbox', { name: 'Account name' }), 'Wallet');
+    await user.click(dialog.getByRole('button', { name: 'Create account' }));
+
+    expect(await dialog.findByRole('button', { name: 'Confirm' })).toBeVisible();
+    expect(dialog.getAllByText('Wallet')).toHaveLength(2);
+    expect(dialog.getByText(/^R\$\s*45,90$/)).toBeVisible();
+    expect(route).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(route.mock.calls[1][0].data)).toMatchObject({ draft: { ...draft, bankAccountId: 'new-wallet' } });
+    expect(JSON.parse(route.mock.calls[1][0].data)).not.toHaveProperty('message');
+    expect(adapter.mock.calls.filter(([config]) => config.url === '/bank-accounts' && config.method === 'post')).toHaveLength(1);
+  });
+
   it('clarifies the account and updates the displayed balance and transactions after confirmation', async () => {
     const transactions: Transaction[] = [];
     const handleChat = vi.fn<AxiosAdapter>(async config => {
@@ -175,7 +329,7 @@ describe('Expense chat', () => {
     });
     const { user } = await renderApp({ transactions, handleChat });
 
-    await screen.findByText('Não encontramos nenhuma Transação!');
+    await screen.findByText('No transactions found');
     await waitFor(() => expect(screen.getAllByText(/^R\$\s*100,00$/)).toHaveLength(2));
     const { dialog, composer, send } = await openChat(user);
     expect(composer).toHaveValue('');
@@ -184,22 +338,59 @@ describe('Expense chat', () => {
     await user.click(send);
 
     expect(await dialog.findByText(clarification.message)).toBeVisible();
-    expect(dialog.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: account.name }));
-    const confirm = await dialog.findByRole('button', { name: 'Confirmar' });
-    for (const value of ['Almoço', /^R\$\s*45,90$/, '02/12/2026', 'Alimentação']) {
+    const confirm = await dialog.findByRole('button', { name: 'Confirm' });
+    for (const value of ['Almoço', /^R\$\s*45,90$/, 'Dec 2, 2026', 'Food']) {
       expect(dialog.getByText(value, { exact: true })).toBeVisible();
     }
     expect(handleChat.mock.calls.map(([request]) => request.url)).toEqual([messagePath, messagePath]);
 
     await user.click(confirm);
-    expect(await dialog.findByText('Despesa registrada.')).toBeVisible();
-    await user.click(dialog.getByRole('button', { name: 'Fechar chat' }));
+    expect(await dialog.findByText('Expense recorded.')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Close chat' }));
 
     expect(await screen.findByRole('button', { name: /Almoço/ })).toBeVisible();
     await waitFor(() => expect(screen.getAllByText(/^R\$\s*54,10$/)).toHaveLength(2));
-    expect(screen.getByRole('button', { name: 'Registrar via chat' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Create a transaction or account' })).toHaveFocus();
     expect(handleChat.mock.calls.map(([request]) => request.url)).toEqual([messagePath, messagePath, confirmPath]);
+  });
+
+  it('preserves an incomplete expense when closing and reopening chat', async () => {
+    const handleChat = vi.fn<AxiosAdapter>(async config => reply(config, {
+      kind: 'clarification', field: 'amountCents', message: 'How much did you spend in BRL?',
+      draft: { name: 'Almoço', dateText: '2026-12-05' },
+    }));
+    const { user } = await renderApp({ handleChat });
+    const controls = await openChat(user);
+    await user.type(controls.composer, 'Paguei o almoço');
+    await user.click(controls.send);
+    await controls.dialog.findByText('How much did you spend in BRL?');
+    await user.click(controls.dialog.getByRole('button', { name: 'Close chat' }));
+    const reopened = await openChat(user);
+    expect(reopened.dialog.getByText('How much did you spend in BRL?')).toBeVisible();
+    await user.type(reopened.composer, 'R$ 50');
+    await user.click(reopened.send);
+    await waitFor(() => expect(handleChat).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(handleChat.mock.calls[1][0].data).draft).toEqual({ name: 'Almoço', dateText: '2026-12-05' });
+  });
+
+  it('accepts a natural-language correction of a pending expense before confirmation', async () => {
+    const updated = { ...proposal, proposalId: 'corrected', preview: { ...proposal.preview, amountCents: 5000 } };
+    const handleChat = vi.fn<AxiosAdapter>()
+      .mockImplementationOnce(async config => reply(config, proposal))
+      .mockImplementationOnce(async config => reply(config, updated));
+    const { user } = await renderApp({ handleChat });
+    const controls = await openChat(user);
+    await user.type(controls.composer, message);
+    await user.click(controls.send);
+    await controls.dialog.findByRole('button', { name: 'Confirm' });
+    const correction = controls.dialog.getByRole('textbox', { name: 'Describe your request' });
+    await user.type(correction, 'Na verdade foram R$ 50');
+    await user.click(controls.dialog.getByRole('button', { name: 'Send' }));
+    expect(await controls.dialog.findByText(/^R\$\s*50,00$/)).toBeVisible();
+    expect(JSON.parse(handleChat.mock.calls[1][0].data).draft).toMatchObject({ name: 'Almoço', amountCents: 4590 });
+    expect(handleChat.mock.calls.every(([config]) => config.url === messagePath)).toBe(true);
   });
 
   it('cancels a preview without committing and starts the next request without the previous draft', async () => {
@@ -208,16 +399,74 @@ describe('Expense chat', () => {
     const { dialog, composer, send } = await openChat(user);
     await user.type(composer, message);
     await user.click(send);
-    await user.click(await dialog.findByRole('button', { name: 'Cancelar' }));
+    await user.click(await dialog.findByRole('button', { name: 'Cancel' }));
 
-    const newComposer = dialog.getByRole('textbox', { name: 'Descreva a despesa' });
+    const newComposer = dialog.getByRole('textbox', { name: 'Describe your request' });
     expect(newComposer).toHaveValue('');
-    expect(dialog.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     await user.type(newComposer, 'Paguei a internet');
-    await user.click(dialog.getByRole('button', { name: 'Enviar' }));
-    await dialog.findByRole('button', { name: 'Confirmar' });
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    await dialog.findByRole('button', { name: 'Confirm' });
     expect(handleChat.mock.calls.map(([request]) => request.url)).toEqual([messagePath, messagePath]);
     expect(JSON.parse(handleChat.mock.calls[1][0].data)).not.toHaveProperty('draft');
+  });
+
+  it('lets the user edit the expense and requires confirmation of the updated preview', async () => {
+    const wallet = { ...account, id: 'wallet', name: 'Wallet' };
+    const travel = { ...category, id: 'travel', name: 'Travel' };
+    const updated = {
+      ...proposal,
+      proposalId: 'updated-proposal',
+      preview: {
+        name: 'Train ticket', amountCents: 5025, date: '2026-12-03',
+        account: wallet.name, bankAccountId: wallet.id, category: travel.name, categoryId: travel.id,
+      },
+    };
+    const handleChat = vi.fn<AxiosAdapter>()
+      .mockImplementationOnce(async config => reply(config, proposal))
+      .mockImplementationOnce(async config => reply(config, {}, 503))
+      .mockImplementationOnce(async config => reply(config, updated))
+      .mockImplementationOnce(async config => reply(config, {}));
+    const { user } = await renderApp({ accounts: [account, wallet], categories: [category, travel], handleChat });
+    const { dialog, composer } = await openChat(user);
+    await user.type(composer, message);
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    await user.click(await dialog.findByRole('button', { name: 'Edit details' }));
+    const description = dialog.getByRole('textbox', { name: 'Description' });
+    expect(description).toHaveValue('Almoço');
+    expect(dialog.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    await user.clear(description);
+    await user.type(description, 'Discard this edit');
+    await user.click(dialog.getByRole('button', { name: 'Back to preview' }));
+    expect(dialog.getByText('Almoço')).toBeVisible();
+    expect(handleChat).toHaveBeenCalledTimes(1);
+
+    await user.click(dialog.getByRole('button', { name: 'Edit details' }));
+    const name = dialog.getByRole('textbox', { name: 'Description' });
+    const amount = dialog.getByRole('textbox', { name: 'Amount (BRL)' });
+    await user.clear(name);
+    await user.type(name, 'Train ticket');
+    await user.clear(amount);
+    await user.type(amount, '50,25');
+    fireEvent.change(dialog.getByLabelText('Date'), { target: { value: '2026-12-03' } });
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Account' }), wallet.id);
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'Category' }), travel.id);
+    await user.click(dialog.getByRole('button', { name: 'Review changes' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not prepare the expense');
+    expect(name).toHaveValue('Train ticket');
+    await user.click(dialog.getByRole('button', { name: 'Review changes' }));
+
+    expect(await dialog.findByText('Train ticket')).toBeVisible();
+    expect(dialog.getByText('Wallet')).toBeVisible();
+    expect(dialog.getByText('Travel')).toBeVisible();
+    expect(JSON.parse(handleChat.mock.calls[2][0].data)).toEqual({
+      timeZone: expect.any(String),
+      draft: { name: 'Train ticket', amountCents: 5025, dateText: '2026-12-03', bankAccountId: wallet.id, categoryId: travel.id },
+    });
+    expect(handleChat.mock.calls.map(([request]) => request.url)).toEqual([messagePath, messagePath, messagePath]);
+    await user.click(dialog.getByRole('button', { name: 'Confirm' }));
+    expect(await dialog.findByText('Expense recorded.')).toBeVisible();
+    expect(handleChat.mock.calls[3][0].url).toBe('/transaction-chat/proposals/updated-proposal/confirm');
   });
 
   it('disables confirmation while pending and retries the same proposal after a lost response', async () => {
@@ -237,18 +486,18 @@ describe('Expense chat', () => {
     const { dialog, composer, send } = await openChat(user);
     await user.type(composer, message);
     await user.click(send);
-    const confirm = await dialog.findByRole('button', { name: 'Confirmar' });
+    const confirm = await dialog.findByRole('button', { name: 'Confirm' });
     await user.click(confirm);
 
-    expect(dialog.getByRole('status')).toHaveTextContent('Confirmando despesa');
+    expect(dialog.getByRole('status')).toHaveTextContent('Confirming change');
     expect(confirm).toBeDisabled();
-    expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     respondToConfirmation?.();
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent('Tente confirmar novamente');
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Try confirming again');
     expect(confirm).toBeEnabled();
     await user.click(confirm);
-    expect(await dialog.findByText('Despesa registrada.')).toBeVisible();
+    expect(await dialog.findByText('Expense recorded.')).toBeVisible();
     expect(handleChat.mock.calls.map(([request]) => request.url)).toEqual([messagePath, confirmPath, confirmPath]);
   });
 
@@ -260,11 +509,11 @@ describe('Expense chat', () => {
     const { dialog, composer, send } = await openChat(user);
     await user.type(composer, message);
     await user.click(send);
-    await user.click(await dialog.findByRole('button', { name: 'Confirmar' }));
+    await user.click(await dialog.findByRole('button', { name: 'Confirm' }));
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent('Envie a despesa novamente');
-    expect(dialog.getByRole('textbox', { name: 'Descreva a despesa' })).toBeEnabled();
-    expect(dialog.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Send the expense again');
+    expect(dialog.getByRole('textbox', { name: 'Describe your request' })).toBeEnabled();
+    expect(dialog.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     expect(handleChat.mock.calls.map(([request]) => request.url)).toEqual([messagePath, confirmPath]);
   });
 
@@ -277,11 +526,11 @@ describe('Expense chat', () => {
     await user.type(composer, message);
     await user.click(send);
 
-    expect(await dialog.findByRole('alert')).toHaveTextContent('Tente novamente');
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Try again');
     expect(composer).toHaveValue(message);
-    expect(dialog.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
     await user.click(send);
-    expect(await dialog.findByRole('button', { name: 'Confirmar' })).toBeEnabled();
+    expect(await dialog.findByRole('button', { name: 'Confirm' })).toBeEnabled();
     expect(handleChat.mock.calls.map(([request]) => JSON.parse(request.data).message)).toEqual([message, message]);
   });
 
@@ -292,9 +541,9 @@ describe('Expense chat', () => {
     await user.type(composer, message);
     await user.click(send);
 
-    expect(await screen.findByRole('heading', { name: 'Entre em sua conta' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Registrar via chat' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create a transaction or account' })).not.toBeInTheDocument();
   });
 });
 
@@ -316,7 +565,7 @@ describe('Dashboard', () => {
     await user.click(edit().getByRole('button', { name: 'Delete transaction' }));
     await user.click(deletion().getByRole('button', { name: 'Yes, delete' }));
 
-    expect(await screen.findByText('Não encontramos nenhuma Transação!')).toBeVisible();
+    expect(await screen.findByText('No transactions found')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Almoço/ })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText(/^R\$\s*100,00$/)).toHaveLength(2));
     expect(deletionRequests().map(([request]) => request.url)).toEqual(['/transactions/expense']);
@@ -325,7 +574,7 @@ describe('Dashboard', () => {
   it('redirects a signed-out visitor without loading private financial data', async () => {
     const { adapter } = await renderApp({ signedIn: false });
 
-    expect(await screen.findByRole('heading', { name: 'Entre em sua conta' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(adapter).not.toHaveBeenCalled();
   });
 

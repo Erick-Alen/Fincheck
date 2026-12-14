@@ -10,15 +10,15 @@ const Login = () => {
     <>
       <header className='w-full flex flex-col items-center gap-4 text-center'>
         <h1 className='text-gray-900 text-2xl font-bold tracking-[-1px]'>
-          Entre em sua conta
+          Sign in
         </h1>
         <p className='space-x-2 tracking-[-0.5px]'>
-          <span className='text-gray-700'>Novo por aqui?</span>
+          <span className='text-gray-700'>New here?</span>
           <Link
             to={routes.register}
             className='text-teal-900 font-medium tracking-[-0.5px]'
           >
-            Crie uma conta
+            Create an account
           </Link>
         </p>
       </header>
@@ -26,13 +26,13 @@ const Login = () => {
         <Input
           {...register('email')}
           error={errors.email?.message}
-          placeholder='E-mail'
+          placeholder='Email'
           type='email'
         />
         <Input
           {...register('password')}
           error={errors.password?.message}
-          placeholder='Senha'
+          placeholder='Password'
           type='password'
         />
         <Button
@@ -40,7 +40,7 @@ const Login = () => {
           type='submit'
           className='bg-teal-900 mt-2 px-6'
         >
-          Entrar
+          Sign in
         </Button>
       </form>
     </>

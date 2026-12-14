@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { useDashboard } from '../../components/DashboardContext/useDashboardContext'
+import type { BankAccount } from '@/app/entities/BankAccount';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -17,38 +17,39 @@ const schema = z.object({
 
 type FormData =z.infer<typeof schema>
 
-export const useNewAccountModalController = () => {
-  const { isNewAccountModalOpen, closeNewAccountModal } = useDashboard();
+export const useNewAccountModalController = ({ onCreated, defaults }: {
+  onCreated: (account: Pick<BankAccount, 'id' | 'name'>) => void;
+  defaults: Partial<FormData>;
+}) => {
 
   const {
     register,
     control,
     handleSubmit,
     reset,
-    formState: { errors }
+    formState: { errors, isSubmitting }
   } = useForm<FormData>({
     resolver: zodResolver(schema),
+    defaultValues: defaults,
   })
 
 
   const queryClient = useQueryClient();
-  const { mutateAsync, isPending } = useMutation({mutationFn: bankAccountsService.create}) // tanstack-v5
-  // const { mutateAsync } = useMutation(bankAccountsService.create) tanstack-v4
-    const onSubmit = handleSubmit(async (data) => {
-      try {
-        await mutateAsync({
-          ...data,
-          initialBalance: currencyStringToNumber(data.initialBalance)
-        })
-
-        toast.success('Account created successfully');
-        queryClient.invalidateQueries({queryKey: QUERY_KEYS.BANK_ACCOUNTS})
-        closeNewAccountModal();
-        reset();
-      } catch {
-        toast.error('Error creating account')
-      }
+  const { mutateAsync } = useMutation({ mutationFn: bankAccountsService.create });
+  const onSubmit = handleSubmit(async data => {
+    try {
+      const account = await mutateAsync({
+        ...data,
+        initialBalance: currencyStringToNumber(data.initialBalance),
+      });
+      toast.success('Account created successfully');
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.BANK_ACCOUNTS });
+      reset();
+      onCreated(account);
+    } catch {
+      toast.error('Could not create the account');
+    }
   });
 
-  return { isNewAccountModalOpen, closeNewAccountModal, register, control, errors, onSubmit, isPending };
-}
+  return { register, control, errors, onSubmit, isPending: isSubmitting };
+};

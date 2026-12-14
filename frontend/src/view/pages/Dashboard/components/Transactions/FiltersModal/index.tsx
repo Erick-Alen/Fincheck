@@ -50,7 +50,7 @@ export const FiltersModal: FC<FiltersModalProps> = ({
       </div>
 
       <div className='mt-10 text-gray-800'>
-        <span className='text-lg font-bold tracking-[-1px]'>Ano</span>
+        <span className='text-lg font-bold tracking-[-1px]'>Year</span>
 
         <div className='mt-2 w-52 flex items-center justify-between'>
           <button
@@ -79,7 +79,7 @@ export const FiltersModal: FC<FiltersModalProps> = ({
         }
         className='w-full mt-10'
       >
-        Aplicar Filtros
+        Apply filters
       </Button>
     </Modal>
   );

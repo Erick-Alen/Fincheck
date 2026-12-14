@@ -21,7 +21,7 @@ export const TransactionTypeDropdown = ({
           {selectedType === 'OUTCOME' && <ExpensesIcon color />}
           {selectedType === undefined && <TransactionsIcon color />}
           <span className='text-sm text-gray-800 tracking-[-0.5] font-medium'>
-            {selectedType === 'INCOME' && 'Receipts'}
+            {selectedType === 'INCOME' && 'Income'}
             {selectedType === 'OUTCOME' && 'Expenses'}
             {selectedType === undefined && 'Transactions'}
           </span>
@@ -31,7 +31,7 @@ export const TransactionTypeDropdown = ({
       <DropdownMenu.PortalContent className='w-64'>
         <DropdownMenu.Item onClick={() => onClick('INCOME')} className='gap-2'>
           <IncomeIcon color />
-          Receipts
+          Income
         </DropdownMenu.Item>
         <DropdownMenu.Item onClick={() => onClick('OUTCOME')} className='gap-2'>
           <ExpensesIcon color />

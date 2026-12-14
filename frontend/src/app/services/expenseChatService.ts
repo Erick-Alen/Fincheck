@@ -1,6 +1,7 @@
 import { httpClient } from './httpClient';
 
 export type ExpenseDraft = {
+  kind?: 'create_expense' | 'create_income';
   name?: string;
   amountCents?: number;
   dateText?: string;
@@ -16,24 +17,59 @@ export type Clarification = {
   field: 'name' | 'amountCents' | 'dateText' | 'accountName' | 'categoryName';
   message: string;
   options?: { id: string; name: string }[];
+  action?: 'create_account';
 };
+
+type ExpensePreview = {
+  name: string;
+  amountCents: number;
+  date: string;
+  account: string;
+  bankAccountId: string;
+};
+
+type CreateExpensePreview = ExpensePreview & { category: string; categoryId: string };
+type DeleteExpensePreview = ExpensePreview & { category: string | null; categoryId: string | null };
 
 export type ExpenseProposal = {
   kind: 'proposal';
   proposalId: string;
-  preview: {
-    name: string;
-    amountCents: number;
-    date: string;
-    account: string;
-    category: string;
-  };
+} & (
+  | { action: 'CREATE_EXPENSE'; preview: CreateExpensePreview }
+  | { action: 'DELETE_EXPENSE'; preview: DeleteExpensePreview }
+);
+
+export type ExpenseSelection = {
+  kind: 'expense_selection';
+  message: string;
+  options: (Pick<ExpensePreview, 'name' | 'amountCents' | 'date' | 'account'> & { id: string })[];
 };
 
-type ChatReply = Clarification | ExpenseProposal | { kind: 'unsupported'; message: string };
+export type ChatRow = { label: string; detail?: string };
+export type ActionProposal = {
+  kind: 'action_proposal';
+  action: 'CREATE_INCOME' | 'UPDATE_TRANSACTION' | 'DELETE_INCOME' | 'CREATE_ACCOUNT' | 'UPDATE_ACCOUNT' | 'DELETE_ACCOUNT';
+  proposalId: string;
+  message: string;
+  fields: Required<ChatRow>[];
+};
+export type ActionSelection = { kind: 'action_options'; message: string; options: ActionProposal[] };
+export type DashboardChatAction = 'show_amounts' | 'hide_amounts' | 'open_filters' | 'sign_out' | 'sign_in' | 'register';
+export type DashboardChatReply = { kind: 'ui_action'; action: DashboardChatAction; message: string };
+type ChatReply = Clarification | ExpenseSelection | ExpenseProposal | ActionProposal | ActionSelection | DashboardChatReply
+  | { kind: 'result'; message: string; rows: ChatRow[] }
+  | { kind: 'unsupported' | 'notice'; message: string };
+
+type PrepareExpenseInput = {
+  correction?: boolean;
+  message?: string;
+  draft?: ExpenseDraft;
+  missingField?: Clarification['field'];
+  deleteExpenseId?: string;
+};
 
 export const expenseChatService = {
-  async prepare(input: { message?: string; draft?: ExpenseDraft; missingField?: Clarification['field'] }) {
+  async prepare(input: PrepareExpenseInput) {
     const { data } = await httpClient.post<ChatReply>('/transaction-chat/messages', {
       ...input,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

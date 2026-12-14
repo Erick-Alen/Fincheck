@@ -3,10 +3,11 @@ import { useTransactions } from '@/app/hooks/useTransactions';
 import { useWindowWidth } from '@/app/hooks/useWindowWidth'
 import { TransactionsFilters } from '@/app/services/transactionsService/getAll';
 import { useEffect, useState } from 'react'
+import { useDashboard } from '../DashboardContext/useDashboardContext';
 
 export const useTransactionsController = () => {
   const windowWidth = useWindowWidth();
-  const [isFiltersModalOpen, setIsFiltersModalOpen] = useState<boolean>(false)
+  const { isFiltersModalOpen, setIsFiltersModalOpen } = useDashboard();
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false)
   const [transactionBeingEdited, setTransactionBeingEdited] = useState<null | Transaction>(null)
 

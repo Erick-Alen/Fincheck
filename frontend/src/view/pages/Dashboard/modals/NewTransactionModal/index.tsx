@@ -25,14 +25,14 @@ export const NewTransactionModal = () => {
   const isIncome = newTransactionType === 'INCOME';
   return (
     <Modal
-      title={isIncome ? 'New Receipt' : 'New Expense'}
+      title={isIncome ? 'New Income' : 'New Expense'}
       open={isNewTransactionModalOpen}
       onClose={closeNewTransactionModal}
     >
       <form onSubmit={onSubmit}>
         <div className='mt-10 flex flex-col gap-4'>
           <span className='text-gray-600 tracking-[0.5px] text-xs'>
-            {isIncome ? 'Da receipt' : 'Da expense'}
+            Amount
           </span>
           <div className='flex items-center gap-2'>
             <span className='text-gray-600 tracking-[0.5px] text-lg'>R$</span>
@@ -53,7 +53,7 @@ export const NewTransactionModal = () => {
           <Input
             error={errors.name?.message}
             type='text'
-            placeholder={isIncome ? 'Receipt name' : 'Expense name'}
+            placeholder={isIncome ? 'Income description' : 'Expense description'}
             {...register('name')}
           />
           <Controller
@@ -81,7 +81,7 @@ export const NewTransactionModal = () => {
                 error={errors.bankAccountId?.message}
                 value={value}
                 onChange={onChange}
-                placeholder={isIncome ? 'Receive with' : 'Pay with'}
+                placeholder={isIncome ? 'Deposit to' : 'Pay with'}
                 options={accounts.map((account: BankAccount) => ({
                   value: account.id,
                   label: account.name,

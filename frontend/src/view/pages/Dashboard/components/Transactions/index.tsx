@@ -108,10 +108,10 @@ export const Transactions = () => {
               <div className='w-full h-full flex flex-col items-center justify-center'>
                 <img
                   src={emptyStateImagef}
-                  alt='Nenhuma transação encontrada'
+                  alt='No transactions found'
                 />
                 <span className='font-medium text-gray-700'>
-                  Não encontramos nenhuma Transação!
+                  No transactions found
                 </span>
               </div>
             )}
