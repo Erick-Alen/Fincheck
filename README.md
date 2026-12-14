@@ -52,6 +52,18 @@ Select a model that supports structured output in `api/.env`.
 
 Apply the Prisma migrations to your development database before starting the API. A local Ollama outage returns a retryable error and keeps the request local. With the Gemini adapter, the API sends the message and relevant pending draft fields to Gemini for interpretation. PostgreSQL remains responsible for the confirmed expense.
 
+### Optional Brazilian Portuguese dictation
+
+To enable reviewable speech-to-text in the chat composer, configure a self-hosted transcription runtime in `api/.env` alongside GStreamer (`gst-launch-1.0`) or `ffmpeg` on the API host:
+
+| Variable | `whisper-cpp` HTTP server | `sherpa-onnx` WebSocket server |
+| --- | --- | --- |
+| `EXPENSE_CHAT_STT_PROVIDER` | `whisper-cpp` | `sherpa-onnx` |
+| `EXPENSE_CHAT_STT_MODEL` | Loaded Whisper model name (for example `ggml-medium.bin`) | Loaded transducer model name (for example `orukeet-v0.1.0`) |
+| `EXPENSE_CHAT_STT_URL` | Optional. Defaults to `http://127.0.0.1:51882`. | Optional. Defaults to `ws://127.0.0.1:6006`. |
+
+Use **Start dictation** beside the composer input on HTTPS or `localhost` (`127.0.0.1`) in browsers that record WebM or MP4 audio (such as Chrome on desktop and Android or Safari on iPhone). Each clip is limited to 30 seconds and 5 MiB, decoded and wiped in memory without saving recordings or logging audio or transcripts, and inserted into the composer for review before sending. Any proposed financial change still requires explicit confirmation. See the [dictation specification](.specs/features/chat-dictation/plan.md) and [pilot benchmark](.specs/features/chat-dictation/pilot.md) for local latency measurements and remaining human-voice device checks.
+
 ### Conversation and confirmation
 
 | Request or interaction | Behavior |
@@ -66,9 +78,9 @@ Apply the Prisma migrations to your development database before starting the API
 
 The model remains an interpreter. It does not write financial records or confirm proposals. Its structured response includes a required `scope` (`single` or `multiple`) alongside the operation `kind`. A multiple-operation scope becomes `unsupported` before dispatch. Account edits also discard model-supplied type, color, name, or opening-balance values that are not supported by the message, preserving the current values instead of applying invented defaults. An absent or invalid scope is an interpretation error. Scope classification still depends on model interpretation, so compound-request refusal also needs real-model regression checks.
 
-Text correction currently applies to a pending expense creation. The chat does not retain general conversational memory or execute multi-action plans. Speech input, bulk mutations, and automatic rollback of sequences remain outside this feature.
+Text correction currently applies to a pending expense creation. The chat does not retain general conversational memory or execute multi-action plans. Streaming voice, bulk mutations, and automatic rollback of sequences remain outside this feature.
 
-Amount grounding recognizes numeric BRL expressions such as `R$ 45,90`, `50 reais`, `gastei 30`, and a bare numeric answer when the chat asks for the amount. It handles Brazilian and English thousands and decimal separators. When no amount has been resolved and the wording does not provide a recognized numeric amount, including unsupported amounts written out as words, the chat asks for numeric clarification. Dates and account numbers alone do not establish an amount. This check applies to expense and income creation drafts.
+Amount grounding recognizes numeric BRL expressions such as `R$ 45,90`, `50 reais`, `gastei 30`, bounded spoken and transcribed Portuguese forms (`45 reais e 90 centavos`, `59 centavos`, `dois mil reais`, `nove e cinquenta`), and a bare numeric or spoken answer when the chat asks for the amount. It handles Brazilian and English thousands and decimal separators. When no amount has been resolved and the wording does not provide a recognized amount, the chat asks for clarification. Dates and account numbers alone do not establish an amount. This check applies to expense and income creation drafts.
 
 ### Browser validation and findings
 
