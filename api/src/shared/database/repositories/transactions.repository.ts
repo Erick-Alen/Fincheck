@@ -9,17 +9,17 @@ export class TransactionsRepository {
   create(createDto: Prisma.TransactionCreateArgs, database: Prisma.TransactionClient = this.prismaService) {
     return database.transaction.create(createDto)
   }
-  findMany(findManyDto: Prisma.TransactionFindManyArgs) {
+  findMany<T extends Prisma.TransactionFindManyArgs>(findManyDto: Prisma.SelectSubset<T, Prisma.TransactionFindManyArgs>) {
     return this.prismaService.transaction.findMany(findManyDto)
   }
-  findFirst(findFirstDto: Prisma.TransactionFindFirstArgs) {
-    return this.prismaService.transaction.findFirst(findFirstDto)
+  findFirst(findFirstDto: Prisma.TransactionFindFirstArgs, database: Prisma.TransactionClient = this.prismaService) {
+    return database.transaction.findFirst(findFirstDto)
   }
-  update(updateDto: Prisma.TransactionUpdateArgs) {
-    return this.prismaService.transaction.update(updateDto)
+  update(updateDto: Prisma.TransactionUpdateArgs, database: Prisma.TransactionClient = this.prismaService) {
+    return database.transaction.update(updateDto)
   }
-  delete(deleteDto: Prisma.TransactionDeleteArgs) {
-    return this.prismaService.transaction.delete(deleteDto)
+  deleteMany(deleteDto: Prisma.TransactionDeleteManyArgs, database: Prisma.TransactionClient = this.prismaService) {
+    return database.transaction.deleteMany(deleteDto)
   }
 
   // findMany(findManyDto: Prisma.CategoryFindManyArgs) {

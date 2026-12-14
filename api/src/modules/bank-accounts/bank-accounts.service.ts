@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { CreateBankAccountDto } from './dto/create-bank-account.dto';
 import { UpdateBankAccountDto } from './dto/update-bank-account.dto';
 import { BankAccountsRepository } from 'src/shared/database/repositories/bank-accounts.repository';
@@ -10,7 +11,7 @@ export class BankAccountsService {
     private readonly bankAccountsRepo: BankAccountsRepository,
     private readonly validateBankAccountOwnershipService: ValidateBankAccountOwnershipService
   ) { }
-  create(userId: string, createBankAccountDto: CreateBankAccountDto) {
+  create(userId: string, createBankAccountDto: CreateBankAccountDto, database?: Prisma.TransactionClient) {
     const { color, initialBalance, name, type } = createBankAccountDto;
     return this.bankAccountsRepo.create({
       data: {
@@ -20,7 +21,7 @@ export class BankAccountsService {
         color,
         type,
       }
-    });
+    }, database);
   }
 
   async findAllByUserId(userId: string) {
@@ -58,8 +59,8 @@ export class BankAccountsService {
   //   return `This action returns a #${id} bankAccount`;
   // }
 
-  async update(userId: string, bankAccountId: string, updateBankAccountDto: UpdateBankAccountDto) {
-    await this.validateBankAccountOwnershipService.validate(userId, bankAccountId)
+  async update(userId: string, bankAccountId: string, updateBankAccountDto: UpdateBankAccountDto, database?: Prisma.TransactionClient) {
+    await this.validateBankAccountOwnershipService.validate(userId, bankAccountId, database)
 
 
     const { color, initialBalance, name, type } = updateBankAccountDto;
@@ -74,18 +75,18 @@ export class BankAccountsService {
         name,
         type
       }
-    })
+    }, database)
   }
 
-  async remove(userId: string, bankAccountId: string) {
-    await this.validateBankAccountOwnershipService.validate(userId, bankAccountId)
+  async remove(userId: string, bankAccountId: string, database?: Prisma.TransactionClient) {
+    await this.validateBankAccountOwnershipService.validate(userId, bankAccountId, database)
 
 
     await this.bankAccountsRepo.delete({
       where: {
         id: bankAccountId
       }
-    });
+    }, database);
   }
 
 

@@ -1,14 +1,16 @@
 import { CategoriesRepository } from './../../shared/database/repositories/categories.repository';
 import { Injectable } from '@nestjs/common';
+import { categoryLabel } from './default-categories';
 
 @Injectable()
 export class CategoriesService {
   constructor(private readonly categoriesRepo: CategoriesRepository) { }
 
-  findAllByUserId(userId: string) {
-    return this.categoriesRepo.findMany({
+  async findAllByUserId(userId: string) {
+    const categories = await this.categoriesRepo.findMany({
       where: { userId }
     });
+    return categories.map(category => ({ ...category, name: categoryLabel(category) }));
   }
 
   // create(createCategoryDto: CreateCategoryDto) {

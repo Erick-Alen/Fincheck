@@ -6,6 +6,6 @@ import { ValidateBankAccountOwnershipService } from './validate-bank-account-own
 @Module({
   controllers: [BankAccountsController],
   providers: [BankAccountsService, ValidateBankAccountOwnershipService],
-  exports: [ValidateBankAccountOwnershipService]
+  exports: [BankAccountsService, ValidateBankAccountOwnershipService]
 })
 export class BankAccountsModule {}

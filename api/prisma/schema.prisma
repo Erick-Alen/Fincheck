@@ -90,16 +90,31 @@ model Transaction {
   @@map("transactions")
 }
 
+enum ExpenseChatAction {
+  CREATE_EXPENSE
+  DELETE_EXPENSE
+  CREATE_INCOME
+  UPDATE_TRANSACTION
+  DELETE_INCOME
+  CREATE_ACCOUNT
+  UPDATE_ACCOUNT
+  DELETE_ACCOUNT
+}
+
 model ExpenseChatProposal {
   id               String    @id @default(uuid()) @db.Uuid
   userId           String    @map("user_id") @db.Uuid
-  name             String
-  amountCents      Int       @map("amount_cents")
-  date             DateTime
-  bankAccountId    String    @map("bank_account_id") @db.Uuid
-  bankAccountName  String    @map("bank_account_name")
-  categoryId       String    @map("category_id") @db.Uuid
-  categoryName     String    @map("category_name")
+  name             String?
+  amountCents      Int?      @map("amount_cents")
+  date             DateTime?
+  bankAccountId    String?   @map("bank_account_id") @db.Uuid
+  bankAccountName  String?   @map("bank_account_name")
+  categoryId       String?   @map("category_id") @db.Uuid
+  categoryName     String?   @map("category_name")
+  action           ExpenseChatAction @default(CREATE_EXPENSE)
+  targetId         String?   @map("target_id") @db.Uuid
+  targetValue      Float?    @map("target_value")
+  payload          Json?
   expiresAt        DateTime  @map("expires_at")
   transactionId    String?   @map("transaction_id") @db.Uuid
   receiptExpiresAt DateTime? @map("receipt_expires_at")

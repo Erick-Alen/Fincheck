@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Param, Delete, Put, ParseUUIDPipe, HttpCode, HttpStatus, Query, ParseIntPipe, ParseEnumPipe } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Body, Param, Delete, Put, ParseUUIDPipe, HttpCode, HttpStatus, Query, ParseIntPipe } from '@nestjs/common';
+import { isTimeZone } from 'class-validator';
 import { TransactionsService } from './transactions.service';
 import { CreateTransactionDto } from './dto/create-transaction.dto';
 import { UpdateTransactionDto } from './dto/update-transaction.dto';
@@ -22,13 +23,18 @@ export class TransactionsController {
     @Query('month', ParseIntPipe) month: number,
     @Query('year', ParseIntPipe) year: number,
     @Query('bankAccountId', OptionalParseUUIDPipe) bankAccountId?: string,
-    @Query('type', new OptionalParseEnumPipe(TransactionType)) type?: TransactionType
+    @Query('type', new OptionalParseEnumPipe(TransactionType)) type?: TransactionType,
+    @Query('timeZone') timeZone?: string,
   ) {
+    if (timeZone !== undefined && !isTimeZone(timeZone)) {
+      throw new BadRequestException('Invalid time zone.');
+    }
     return this.transactionsService.findAllByUserId(userId, {
       month,
       year,
       bankAccountId,
-      type
+      type,
+      timeZone,
     });
   }
 
