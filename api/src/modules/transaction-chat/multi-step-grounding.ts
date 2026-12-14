@@ -22,22 +22,27 @@ function normalizeForSubstringCheck(text: string): string {
     .trim();
 }
 
-function isGroundedClause(message: string, clause?: string | null): clause is string {
-  if (!clause?.trim()) return false;
-  const normalizedMessage = normalizeForSubstringCheck(message);
-  const normalizedClause = normalizeForSubstringCheck(clause).replace(/[.!?;,]+$/, '').trim();
-  return normalizedClause.length > 0 && normalizedMessage.includes(normalizedClause);
-}
+function resolveClauses(message: string, steps: ModelStepIntent[]): string[] | undefined {
+  const splitClauses = message.split(CLAUSE_SPLIT_RE).map(part => part.trim()).filter(Boolean);
+  if (splitClauses.length === steps.length) return splitClauses;
 
-export function splitMessageIntoClauses(message: string, expectedCount: number): string[] {
-  const primary = message
-    .split(CLAUSE_SPLIT_RE)
-    .map(part => part.trim())
-    .filter(Boolean);
-  if (primary.length === expectedCount) {
-    return primary;
+  const normalizedMessage = normalizeForSubstringCheck(message);
+  const clauses: string[] = [];
+  let cursor = 0;
+  for (const step of steps) {
+    const clause = step.clause?.trim();
+    if (!clause) return undefined;
+
+    const normalizedClause = normalizeForSubstringCheck(clause).replace(/[.!?;,]+$/, '').trim();
+    if (!normalizedClause) return undefined;
+
+    const start = normalizedMessage.indexOf(normalizedClause, cursor);
+    if (start < 0) return undefined;
+
+    clauses.push(clause);
+    cursor = start + normalizedClause.length;
   }
-  return primary;
+  return clauses;
 }
 
 function toSingleModelIntent(step: ModelStepIntent | QueuedChatStepDto): ModelExpenseIntent {
@@ -65,15 +70,14 @@ export function groundChatSteps(
     return { kind: 'unsupported' };
   }
 
-  const fallbackClauses = splitMessageIntoClauses(message, steps.length);
+  const clauses = resolveClauses(message, steps);
+  if (!clauses) return { kind: 'unsupported' };
   const priorAccountNames: string[] = [];
   const groundedSteps: QueuedChatStepDto[] = [];
 
   for (let index = 0; index < steps.length; index += 1) {
     const rawStep = steps[index];
-    const clause = isGroundedClause(message, rawStep.clause)
-      ? rawStep.clause.trim()
-      : fallbackClauses[index] ?? message;
+    const clause = clauses[index];
 
     const intent = toSingleModelIntent(rawStep);
 

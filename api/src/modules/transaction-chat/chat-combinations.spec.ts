@@ -63,56 +63,49 @@ describe('Chat action combinations', () => {
     return request(app.getHttpServer()).post(confirmPath(proposalId)).set('Authorization', token);
   }
 
-  it('decomposes a multi-action message into step 1 and remainingSteps', async () => {
+  it.each([2, 3, 4, 5])('decomposes a multi-action message into step 1 and remainingSteps (%i actions)', async total => {
     await prisma.bankAccount.create({
       data: { userId, name: 'Carteira', type: 'CASH', color: '#40C057', initialBalance: 500 },
     });
 
-    extract.mockResolvedValueOnce({
-      scope: 'multiple',
-      kind: 'create_expense',
-      name: null,
-      amountCents: null,
-      dateText: null,
-      accountName: null,
-      categoryName: null,
-      steps: [
-        {
-          kind: 'create_expense',
-          clause: 'Gastei R$ 30 no café hoje na Carteira, categoria Alimentação',
-          name: 'Café',
-          amountCents: 3000,
-          dateText: 'hoje',
-          accountName: 'Carteira',
-          categoryName: 'Alimentação',
-        },
-        {
-          kind: 'create_income',
-          clause: 'recebi R$ 200 de Freelance hoje na Carteira, categoria Salário',
-          name: 'Freelance',
-          amountCents: 20000,
-          dateText: 'hoje',
-          accountName: 'Carteira',
-          categoryName: 'Salário',
-        },
-        {
-          kind: 'get_balance',
-          clause: 'mostre meu saldo',
-        },
-      ],
-    });
+    const steps = [
+      {
+        kind: 'create_expense',
+        clause: 'Gastei R$ 30 no café hoje na Carteira, categoria Alimentação',
+        name: 'Café',
+        amountCents: 3000,
+        dateText: 'hoje',
+        accountName: 'Carteira',
+        categoryName: 'Alimentação',
+      },
+      {
+        kind: 'create_income',
+        clause: 'recebi R$ 200 de Freelance hoje na Carteira, categoria Salário',
+        name: 'Freelance',
+        amountCents: 20000,
+        dateText: 'hoje',
+        accountName: 'Carteira',
+        categoryName: 'Salário',
+      },
+      {
+        kind: 'get_balance',
+        clause: 'mostre meu saldo',
+      },
+      { kind: 'list_accounts', clause: 'liste minhas contas' },
+      { kind: 'list_categories', clause: 'liste minhas categorias' },
+    ].slice(0, total);
+    extract.mockResolvedValueOnce({ scope: 'multiple', kind: 'create_expense', steps });
 
     const res = await postMessages({
       timeZone,
-      message:
-        'Gastei R$ 30 no café hoje na Carteira, categoria Alimentação, recebi R$ 200 de Freelance hoje na Carteira, categoria Salário e mostre meu saldo.',
+      message: steps.map(step => step.clause).join('; '),
     }).expect(200);
 
     expect(extract).toHaveBeenCalledTimes(1);
     expect(res.body).toMatchObject({
       kind: 'proposal',
       action: 'CREATE_EXPENSE',
-      stepProgress: { current: 1, total: 3 },
+      stepProgress: { current: 1, total },
       preview: {
         name: 'Café',
         amountCents: 3000,
@@ -120,15 +113,12 @@ describe('Chat action combinations', () => {
         category: 'Food',
       },
     });
-    expect(res.body.remainingSteps).toHaveLength(2);
+    expect(res.body.remainingSteps.map(step => step.kind)).toEqual(steps.slice(1).map(step => step.kind));
     expect(res.body.remainingSteps[0]).toMatchObject({
       kind: 'create_income',
       name: 'Freelance',
       amountCents: 20000,
       accountName: 'Carteira',
-    });
-    expect(res.body.remainingSteps[1]).toMatchObject({
-      kind: 'get_balance',
     });
   });
 
@@ -221,14 +211,15 @@ describe('Chat action combinations', () => {
     ]);
   });
 
-  it('grounds each queued step against its own clause without cross-step amount leakage', async () => {
+  it.each([false, true])('grounds each queued step against its own clause without cross-step amount leakage (reused model clause: %s)', async reusedClause => {
+    const accountClause = 'Crie uma conta Mercado Pago com a cor amarela e saldo inicial de seis mil e quinhentos e cinco reais e quarenta e seis centavos';
     extract.mockResolvedValueOnce({
       scope: 'multiple',
       kind: 'create_account',
       steps: [
         {
           kind: 'create_account',
-          clause: 'Crie uma conta Mercado Pago com a cor amarela e saldo inicial de seis mil e quinhentos e cinco reais e quarenta e seis centavos',
+          clause: accountClause,
           name: 'Mercado Pago',
           accountType: 'CHECKING',
           color: 'FFFF00',
@@ -236,7 +227,7 @@ describe('Chat action combinations', () => {
         },
         {
           kind: 'create_expense',
-          clause: 'registre um café hoje nela na categoria Alimentação',
+          clause: reusedClause ? accountClause : 'registre um café hoje nela na categoria Alimentação',
           name: 'Café',
           amountCents: 650546,
           dateText: 'hoje',
@@ -402,7 +393,7 @@ describe('Chat action combinations', () => {
     }).expect(200);
 
     expect(res.body.kind).toBe('notice');
-    expect(res.body.message).toMatch(/5/);
+    expect(res.body.message).toMatch(/at most 5 actions/);
     expect(await prisma.expenseChatProposal.count({ where: { userId } })).toBe(0);
   });
 
@@ -440,6 +431,29 @@ describe('Chat action combinations', () => {
       expect(res.body.kind).toBe('unsupported');
       expect(await prisma.expenseChatProposal.count({ where: { userId } })).toBe(0);
     }
+
+    extract.mockResolvedValueOnce({
+      scope: 'multiple',
+      kind: 'create_expense',
+      steps: [
+        {
+          kind: 'create_expense',
+          clause: 'Gastei R$ 20 no café hoje na Carteira, categoria Alimentação',
+          name: 'Café',
+          amountCents: 2000,
+          dateText: 'hoje',
+          accountName: 'Carteira',
+          categoryName: 'Alimentação',
+        },
+        { kind: 'create_expense', clause: 'registre 20 USD de almoço', amountCents: 2000 },
+      ],
+    });
+    const foreignCurrency = await postMessages({
+      timeZone,
+      message: 'Gastei R$ 20 no café hoje na Carteira, categoria Alimentação e registre 20 USD de almoço.',
+    }).expect(200);
+    expect(foreignCurrency.body.kind).toBe('unsupported');
+    expect(await prisma.expenseChatProposal.count({ where: { userId } })).toBe(0);
 
     extract.mockResolvedValueOnce({
       scope: 'multiple',
@@ -491,9 +505,13 @@ describe('Chat action combinations', () => {
   });
 
   it('validates queuedStep boundaries, authentication, and model availability', async () => {
-    await postMessages({ timeZone, message: 'Qual meu saldo?' }, null).expect(401);
+    await postMessages({
+      timeZone,
+      queuedStep: { kind: 'get_balance' },
+      stepProgress: { current: 2, total: 2 },
+    }, null).expect(401);
 
-    const tooManyRemaining = Array.from({ length: 5 }, () => ({ kind: 'get_balance' }));
+    const tooManyRemaining = Array.from({ length: 6 }, () => ({ kind: 'get_balance' }));
     await postMessages({
       timeZone,
       queuedStep: { kind: 'get_balance' },

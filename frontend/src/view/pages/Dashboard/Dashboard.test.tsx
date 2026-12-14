@@ -1118,7 +1118,7 @@ describe('Fincheck chat', () => {
       });
     });
 
-    const { user } = await renderApp({ accounts, transactions, handleChat });
+    const { user, adapter } = await renderApp({ accounts, transactions, handleChat });
     const { dialog, composer, send } = await openChat(user);
 
     await user.type(
@@ -1148,11 +1148,16 @@ describe('Fincheck chat', () => {
     });
     expect(step2Request.message).toBeUndefined();
 
+    const callsBeforeExpense = adapter.mock.calls.length;
     await user.click(confirmExpenseBtn);
 
     expect(await dialog.findByText('Expense recorded.')).toBeVisible();
     expect(dialog.queryByText(/Step \d+ of \d+/)).not.toBeInTheDocument();
     expect(transactions).toHaveLength(1);
+    await waitFor(() => {
+      const refreshed = adapter.mock.calls.slice(callsBeforeExpense).map(([config]) => config.url);
+      expect(refreshed).toEqual(expect.arrayContaining(['/bank-accounts', '/transactions']));
+    });
     await waitFor(() => expect(screen.getAllByText('PicPay').length).toBeGreaterThanOrEqual(3));
   });
 
@@ -1197,15 +1202,16 @@ describe('Fincheck chat', () => {
           ],
         }),
       )
-      .mockImplementationOnce(async config =>
-        reply(config, {
+      .mockImplementationOnce(async config => {
+        expect(localStorage.getItem(storageKeys.VALUES_VISIBLE)).toBe('false');
+        return reply(config, {
           kind: 'ui_action',
           action: 'show_amounts',
           message: 'Amounts shown.',
           stepProgress: { current: 2, total: 4 },
           remainingSteps: [{ kind: 'open_filters' }, queuedWriteStep],
-        }),
-      )
+        });
+      })
       .mockImplementationOnce(async config =>
         reply(config, {
           kind: 'ui_action',
@@ -1274,6 +1280,7 @@ describe('Fincheck chat', () => {
       categoryName: 'Food',
     };
 
+    const queuedStep3 = { kind: 'get_balance' };
     const handleChat = vi.fn<AxiosAdapter>(async config => {
       if (config.url === '/transaction-chat/proposals/mp-account-proposal/confirm') {
         accounts.push(createdAccount);
@@ -1283,12 +1290,15 @@ describe('Fincheck chat', () => {
       if (body.message === 'cancelar') {
         return reply(config, { kind: 'notice', message: 'Canceled remaining actions.' });
       }
+      if (body.message === 'Mostre meu saldo') {
+        return reply(config, { kind: 'result', message: 'Current balance displayed.', rows: [] });
+      }
       if (body.queuedStep) {
         return reply(config, {
           ...proposal,
           proposalId: 'mp-expense-proposal',
-          stepProgress: { current: 2, total: 2 },
-          remainingSteps: [],
+          stepProgress: { current: 2, total: 3 },
+          remainingSteps: [queuedStep3],
         });
       }
       if (body.message?.includes('sem valor')) {
@@ -1306,8 +1316,8 @@ describe('Fincheck chat', () => {
         action: 'CREATE_ACCOUNT',
         proposalId: 'mp-account-proposal',
         message: 'Review the new account.',
-        stepProgress: { current: 1, total: 2 },
-        remainingSteps: [queuedStep2],
+        stepProgress: { current: 1, total: 3 },
+        remainingSteps: [queuedStep2, queuedStep3],
         fields: [
           { label: 'Account', detail: 'Mercado Pago' },
           { label: 'Type', detail: 'Cash' },
@@ -1327,7 +1337,7 @@ describe('Fincheck chat', () => {
     expect(await dialog.findByText('Account created.')).toBeVisible();
     expect(accounts).toHaveLength(2);
 
-    expect(await dialog.findByText('Step 2 of 2')).toBeVisible();
+    expect(await dialog.findByText('Step 2 of 3')).toBeVisible();
     await user.click(dialog.getByRole('button', { name: 'Cancel' }));
 
     expect(await dialog.findByText('Canceled remaining actions.')).toBeVisible();
@@ -1340,15 +1350,26 @@ describe('Fincheck chat', () => {
 
     const nextComposer = dialog.getByRole('textbox', { name: 'Describe your request' });
     const nextSend = dialog.getByRole('button', { name: 'Send' });
+    expect(handleChat).toHaveBeenCalledTimes(3);
     await user.type(nextComposer, 'Gastei sem valor e mostre saldo');
     await user.click(nextSend);
     expect(await dialog.findByText('Step 1 of 2')).toBeVisible();
     expect(await dialog.findByText('How much did you spend in BRL?')).toBeVisible();
+    expect(JSON.parse(String(handleChat.mock.lastCall?.[0].data))).toEqual({
+      message: 'Gastei sem valor e mostre saldo', timeZone: expect.any(String),
+    });
 
     await user.type(dialog.getByRole('textbox', { name: 'Describe your request' }), 'cancelar');
     await user.click(dialog.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(dialog.getAllByText('Canceled remaining actions.')).toHaveLength(2));
+    expect(handleChat).toHaveBeenCalledTimes(5);
     expect(dialog.queryByText(/Step \d+ of \d+/)).not.toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: 'Describe your request' }), 'Mostre meu saldo');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    expect(await dialog.findByText('Current balance displayed.')).toBeVisible();
+    expect(JSON.parse(String(handleChat.mock.lastCall?.[0].data))).toEqual({
+      message: 'Mostre meu saldo', timeZone: expect.any(String),
+    });
   });
 
   it('halts the action queue when confirming a step fails', async () => {
