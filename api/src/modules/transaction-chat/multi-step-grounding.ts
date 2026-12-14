@@ -11,7 +11,7 @@ const ANAPHORIC_ACCOUNT_RE =
   /\b(?:dali|nela|nele|nessa\s+conta|nesta\s+conta|na\s+mesma(?:\s+conta)?|dela|dele|ali|from\s+it|in\s+it|on\s+it|into\s+it|that\s+account|same\s+account|there)\b/i;
 
 const CLAUSE_SPLIT_RE =
-  /\s*(?:;\s*|\.\s+(?=\p{L})|\s+e\s+depois\s+|\s+e\s+em\s+seguida\s+|\s+em\s+seguida\s+|\s+depois\s+|\s+and\s+then\s+|\s+then\s+|,?\s+(?:e|and)?\s*(?=(?:crie|cria|criei|anote|anota|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\s+much|what)\b))/iu;
+  /\s*(?:;\s*|\.\s+(?=\p{L})|,?\s+(?:(?:e\s+)?(?:depois|em\s+seguida)\s+|(?:and\s+)?then\s+|(?:e|and)\s+)?(?=(?:crie|cria|criei|anote|anota|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\s+much|what)\b))/iu;
 
 function resolveClauses(message: string, expectedCount: number): string[] | undefined {
   const clauses = message.split(CLAUSE_SPLIT_RE).map(part => part.trim()).filter(Boolean);

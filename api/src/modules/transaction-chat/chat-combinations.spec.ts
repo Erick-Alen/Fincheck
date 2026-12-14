@@ -260,18 +260,21 @@ describe('Chat action combinations', () => {
     expect(res.body.remainingSteps[0].accountName).toBe('Mercado Pago');
   });
 
-  it('grounds each queued step against its own clause without cross-step amount leakage when action boundaries are ambiguous', async () => {
+  it.each([
+    ['O café deu', 'R$ 30, o almoço foi depois.'],
+    ['Paguei o café depois das 8 por R$ 30,', 'o almoço ficou sem valor.'],
+  ])('grounds each queued step against its own clause without cross-step amount leakage when action boundaries are ambiguous (%s)', async (firstClause, secondClause) => {
     extract.mockResolvedValueOnce({
       scope: 'multiple',
       kind: 'create_expense',
       steps: [
-        { kind: 'create_expense', clause: 'O café deu', name: 'Café', amountCents: 3000 },
-        { kind: 'create_expense', clause: 'R$ 30, o almoço foi depois', name: 'Almoço', amountCents: 3000 },
+        { kind: 'create_expense', clause: firstClause, name: 'Café', amountCents: 3000 },
+        { kind: 'create_expense', clause: secondClause, name: 'Almoço', amountCents: 3000 },
       ],
     });
     const res = await postMessages({
       timeZone,
-      message: 'O café deu R$ 30, o almoço foi depois.',
+      message: `${firstClause} ${secondClause}`,
     }).expect(200);
     expect(res.body.kind).toBe('unsupported');
     expect(await prisma.expenseChatProposal.count({ where: { userId } })).toBe(0);
