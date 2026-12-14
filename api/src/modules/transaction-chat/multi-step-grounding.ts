@@ -10,8 +10,18 @@ const FOREIGN_CURRENCY_RE = /\b(?:USD|EUR|GBP)\b|€|£|(?<![Rr])\$\s*\d/i;
 const ANAPHORIC_ACCOUNT_RE =
   /\b(?:dali|nela|nele|nessa\s+conta|nesta\s+conta|na\s+mesma(?:\s+conta)?|dela|dele|ali|from\s+it|in\s+it|on\s+it|into\s+it|that\s+account|same\s+account|there)\b/i;
 
-const CLAUSE_SPLIT_RE =
-  /\s*(?:;\s*|\.\s+(?=\p{L})|,?\s+(?:(?:e\s+)?(?:depois|em\s+seguida)\s+|(?:and\s+)?then\s+|(?:e|and)\s+)?(?=(?:crie|cria|criei|anote|anota|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\s+much|what)\b))/iu;
+const ACTION_LEAD =
+  '(?:crie|cria|criei|anote|anota|tire|tira|lance|lan[çc]a|registre|registra|paguei|pague|gastei|gaste|recebi|receba|adicione|adiciona|apague|apaga|exclua|exclui|edite|edita|altere|altera|mude|muda|liste|lista|mostre|mostra|esconda|oculte|abra|qual|quanto|quais|create|add|record|spend|spent|pay|paid|receive|received|delete|remove|update|edit|list|show|hide|open|how\\s+much|what)\\b';
+
+const CLAUSE_SPLIT_RE = new RegExp(
+  `\\s*(?:` +
+    `;\\s*` +
+    `|(?<!\\b(?:Dr|Dra|Sr|Sra|Av|Prof|Mr|Mrs|Ms|St))\\.\\s+(?=${ACTION_LEAD})` +
+    `|,\\s+(?:(?:(?:e|and)\\s+)?(?:depois|em\\s+seguida|then)\\s+|(?:e|and)\\s+)?(?=${ACTION_LEAD})` +
+    `|\\s+(?:(?:(?:e|and)\\s+)?(?:depois|em\\s+seguida|then)|e|and)\\s+(?=${ACTION_LEAD})` +
+  `)`,
+  'iu',
+);
 
 function resolveClauses(message: string, expectedCount: number): string[] | undefined {
   const clauses = message.split(CLAUSE_SPLIT_RE).map(part => part.trim()).filter(Boolean);
@@ -51,6 +61,9 @@ export function groundChatSteps(
   for (let index = 0; index < steps.length; index += 1) {
     const rawStep = steps[index];
     const clause = clauses[index];
+    if (rawStep.name && statedAccountName(message, rawStep.name) && !statedAccountName(clause, rawStep.name)) {
+      return { kind: 'unsupported' };
+    }
 
     const intent = toSingleModelIntent(rawStep);
 

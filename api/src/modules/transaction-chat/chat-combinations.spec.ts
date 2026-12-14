@@ -263,6 +263,9 @@ describe('Chat action combinations', () => {
   it.each([
     ['O café deu', 'R$ 30, o almoço foi depois.'],
     ['Paguei o café depois das 8 por R$ 30,', 'o almoço ficou sem valor.'],
+    ['Paguei o café no Google Pay por R$ 30,', 'o almoço ficou sem valor.'],
+    ['Anote a lista do café por R$ 30,', 'o almoço ficou sem valor.'],
+    ['Paguei o café ao Dr. João por R$ 30,', 'o almoço ficou sem valor.'],
   ])('grounds each queued step against its own clause without cross-step amount leakage when action boundaries are ambiguous (%s)', async (firstClause, secondClause) => {
     extract.mockResolvedValueOnce({
       scope: 'multiple',
