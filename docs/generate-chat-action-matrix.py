@@ -39,9 +39,9 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     source = (ROOT / "api/src/modules/transaction-chat/expense-intent.ts").read_text()
-    block = re.search(r"const intentKinds = \[(.*?)\] as const;", source, re.S)
+    block = re.search(r"const INTENT_KINDS = \[(.*?)\] as const;", source, re.S)
     if block is None:
-        raise SystemExit("Cannot find intentKinds. Update the catalog reader.")
+        raise SystemExit("Cannot find INTENT_KINDS. Update the catalog reader.")
     actions = re.findall(r"'([^']+)'", block.group(1))
     actions = [action for action in actions if action != "unsupported"]
     if len(set(actions)) != len(actions) or set(actions) != READS | WRITES | CONTROLS | TERMINAL:
