@@ -280,6 +280,28 @@ describe('Expense chat', () => {
       { label: 'Opening balance', detail: 'R$\u00a016.000,00' },
       { label: 'Color', detail: '#00FF00' },
     ]);
+
+    extract.mockResolvedValueOnce({
+      scope: 'single', kind: 'create_account', name: 'PicPay', accountType: 'CHECKING', color: '#00FF00',
+    });
+    const missingBalance = await prepare({
+      timeZone, message: 'Crie uma conta corrente chamada PicPay na cor verde.',
+    }).expect(200);
+    expect(missingBalance.body).toEqual({
+      kind: 'notice',
+      message: 'Include the opening balance for the new account (for example, R$ 0,00).',
+    });
+
+    extract.mockResolvedValueOnce({
+      scope: 'single', kind: 'create_account', name: 'PicPay', accountType: 'CHECKING', openingCents: 0,
+    });
+    const missingColor = await prepare({
+      timeZone, message: 'Crie uma conta corrente chamada PicPay com saldo inicial R$ 0.',
+    }).expect(200);
+    expect(missingColor.body).toEqual({
+      kind: 'notice',
+      message: 'Include a color for the new account (for example, green or #12B886).',
+    });
   });
 
   it('updates an account and rechecks linked transactions before cascading deletion', async () => {

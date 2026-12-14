@@ -176,8 +176,14 @@ export class ChatActionsService {
     if (action === 'create_account') {
       const accountName = name || intent.accountName?.trim();
       if (!accountName) return notice('Include a name for the new account.');
-      const initialBalance = changes.initialBalance ?? 0;
-      const color = changes.color ?? '#12B886';
+      if (changes.initialBalance === undefined) {
+        return notice('Include the opening balance for the new account (for example, R$ 0,00).');
+      }
+      if (!changes.color) {
+        return notice('Include a color for the new account (for example, green or #12B886).');
+      }
+      const initialBalance = changes.initialBalance;
+      const color = changes.color;
       if (changes.type) {
         const account = { name: accountName, initialBalance, type: changes.type, color };
         return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
