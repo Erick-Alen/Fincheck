@@ -6,7 +6,7 @@ async function modelRequest(url: URL, body: object, headers: Record<string, stri
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
     redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {
     throw new Error('Expense model request failed');
