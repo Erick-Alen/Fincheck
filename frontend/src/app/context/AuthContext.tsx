@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import { storageKeys } from '../config/storageKeys';
+import { setUnauthorizedHandler } from '../services/httpClient';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usersService } from '../services/usersService';
 import toast from 'react-hot-toast';
@@ -53,14 +54,44 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     localStorage.removeItem(storageKeys.ACCESS_TOKEN);
     queryClient.clear();
     setSignedIn(false);
-  }, []);
+  }, [queryClient]);
 
-  const { isError, isFetching, isSuccess, data } = useQuery({
+  const { isError, isLoading, isSuccess, data, refetch } = useQuery({
     queryKey: QUERY_KEYS.USERS_ME,
     queryFn: () => usersService.me(),
     enabled: signedIn,
     staleTime: Infinity,
+    retry: false,
   });
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      toast.error('Session expired!');
+      signOut();
+    });
+    return () => setUnauthorizedHandler(undefined);
+  }, [signOut]);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const recheckSession = () => {
+      if (document.visibilityState === 'hidden') return;
+      void refetch();
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === storageKeys.ACCESS_TOKEN && !event.newValue) {
+        signOut();
+      }
+    };
+    window.addEventListener('focus', recheckSession);
+    document.addEventListener('visibilitychange', recheckSession);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('focus', recheckSession);
+      document.removeEventListener('visibilitychange', recheckSession);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [signedIn, refetch, signOut]);
 
   useEffect(() => {
     if (isError) {
@@ -69,8 +100,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [isError, signOut]);
 
-  if (isFetching) {
-  }
   // return <LaunchScreen />;
 
   return (
@@ -82,8 +111,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         signOut,
       }}
     >
-      <LaunchScreen isLoading={isFetching} />
-      {!isFetching && children}
+      <LaunchScreen isLoading={isLoading} />
+      {!isLoading && children}
     </AuthContext.Provider>
   );
 };

@@ -30,6 +30,7 @@ function mountAt(
   options: {
     signedIn?: boolean;
     handleAuth?: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
+    onUsersMe?: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
   } = {},
 ) {
   const client = new QueryClient({
@@ -44,6 +45,9 @@ function mountAt(
 
   const adapter: AxiosAdapter = async config => {
     if (config.url === '/users/me') {
+      if (options.onUsersMe) {
+        return options.onUsersMe(config);
+      }
       return reply(config, { name: 'Erick', email: 'user@fincheck.local' });
     }
     if (config.url === '/bank-accounts' && config.method === 'get') {
@@ -224,5 +228,24 @@ describe('Password recovery UI', () => {
     await fourth.user.click(screen.getByRole('button', { name: 'Reset password' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many recovery attempts. Try again later.');
     fourth.unmount();
+  });
+
+  it('signs out an open tab on focus when the backend revokes the session with 401', async () => {
+    let revoked = false;
+    const view = mountAt('/', {
+      signedIn: true,
+      onUsersMe: config =>
+        revoked
+          ? reply(config, { message: 'Invalid access token' }, 401)
+          : reply(config, { name: 'Erick', email: 'user@fincheck.local' }),
+    });
+
+    await screen.findByRole('button', { name: 'Create a transaction or account' }, { timeout: 3000 });
+    revoked = true;
+    window.dispatchEvent(new Event('focus'));
+
+    await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 3000 });
+    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    view.unmount();
   });
 });
