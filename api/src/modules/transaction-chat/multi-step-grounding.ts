@@ -56,7 +56,14 @@ function containsMergedSubclause(clause: string): boolean {
 function getStepAnchors(step: ModelStepIntent): string[] {
   const anchors: string[] = [];
   if (step.name?.trim()) anchors.push(step.name.trim());
-  if (step.targetName?.trim()) anchors.push(step.targetName.trim());
+  if (
+    (step.kind === 'update_transaction' ||
+      step.kind === 'update_account' ||
+      step.kind === 'delete_account') &&
+    step.targetName?.trim()
+  ) {
+    anchors.push(step.targetName.trim());
+  }
   if (
     (step.kind === 'create_account' || step.kind === 'update_account' || step.kind === 'delete_account') &&
     step.accountName?.trim()

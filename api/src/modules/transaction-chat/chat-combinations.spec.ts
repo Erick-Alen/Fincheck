@@ -198,6 +198,7 @@ describe('Chat action combinations', () => {
         },
         {
           kind: 'create_expense',
+          targetName: 'PicPay',
           clause: 'tire 45,90 reais dali para o almoço em 2026-11-18, categoria Alimentação',
           name: 'Almoço',
           amountCents: 4590,
