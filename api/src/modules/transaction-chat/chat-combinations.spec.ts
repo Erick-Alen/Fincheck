@@ -49,6 +49,8 @@ describe('Queued clause boundaries', () => {
   it.each([
     'registrei uma despesa hoje na Carteira',
     'na Carteira registrei uma despesa hoje',
+    'nesta conta registrei uma despesa hoje',
+    'para o almoço registrei uma despesa hoje',
   ])('keeps the payment with the first expense when the second expense has no name (%s)', (second) => {
     const first = 'Pedi o café e paguei R$ 30';
     const draft = { kind: 'create_expense', amountCents: 3000 } as const;
@@ -63,6 +65,22 @@ describe('Queued clause boundaries', () => {
       { ...coffee, clause: 'Pedi o café' },
       { ...draft, clause: `paguei R$ 30 e ${second}` },
     ])).toEqual({ kind: 'unsupported' });
+  });
+
+  it('omits the date and category copied from another transaction clause', () => {
+    const first = 'Lance R$ 30 de café hoje na Carteira, categoria Alimentação';
+    const second = 'registre R$ 20 de almoço na Carteira';
+    const shared = { dateText: 'hoje', accountName: 'Carteira', categoryName: 'Food' };
+    expect(groundChatSteps(`${first} e ${second}.`, [
+      { ...coffee, ...shared, clause: first },
+      { ...lunch, ...shared, clause: second, amountCents: 2000 },
+    ])).toEqual({
+      kind: 'steps',
+      steps: [
+        { ...coffee, ...shared },
+        { ...lunch, amountCents: 2000, accountName: 'Carteira' },
+      ],
+    });
   });
 
   it('accepts first-person action verbs and temporal leads', () => {
@@ -357,20 +375,20 @@ describe('Chat action combinations', () => {
 
     const cases = [
       {
-        message: 'Pedi o café e paguei R$ 30, comprei o almoço hoje.',
-        step1: { kind: 'create_expense', clause: 'Pedi o café e paguei R$ 30', name: 'Café', amountCents: 3000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
+        message: 'Pedi o café hoje na Carteira, categoria Alimentação e paguei R$ 30, comprei o almoço hoje.',
+        step1: { kind: 'create_expense', clause: 'Pedi o café hoje na Carteira, categoria Alimentação e paguei R$ 30', name: 'Café', amountCents: 3000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
         step2: { kind: 'create_expense', clause: 'comprei o almoço hoje', name: 'Almoço', amountCents: 3000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
         expectedAmount1: 3000,
       },
       {
-        message: 'I ordered coffee and paid R$ 30, bought lunch today.',
-        step1: { kind: 'create_expense', clause: 'I ordered coffee and paid R$ 30', name: 'coffee', amountCents: 3000, dateText: 'today', accountName: 'Carteira', categoryName: 'Food' },
+        message: 'I ordered coffee today in Carteira, category Food and paid R$ 30, bought lunch today.',
+        step1: { kind: 'create_expense', clause: 'I ordered coffee today in Carteira, category Food and paid R$ 30', name: 'coffee', amountCents: 3000, dateText: 'today', accountName: 'Carteira', categoryName: 'Food' },
         step2: { kind: 'create_expense', clause: 'bought lunch today', name: 'lunch', amountCents: 3000, dateText: 'today', accountName: 'Carteira', categoryName: 'Food' },
         expectedAmount1: 3000,
       },
       {
-        message: 'Gastei no jantar e show R$ 120, comprei a pipoca hoje.',
-        step1: { kind: 'create_expense', clause: 'Gastei no jantar e show R$ 120', name: 'jantar', amountCents: 12000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
+        message: 'Gastei no jantar hoje na Carteira, categoria Alimentação e show R$ 120, comprei a pipoca hoje.',
+        step1: { kind: 'create_expense', clause: 'Gastei no jantar hoje na Carteira, categoria Alimentação e show R$ 120', name: 'jantar', amountCents: 12000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
         step2: { kind: 'create_expense', clause: 'comprei a pipoca hoje', name: 'pipoca', amountCents: 12000, dateText: 'hoje', accountName: 'Carteira', categoryName: 'Alimentação' },
         expectedAmount1: 12000,
       },

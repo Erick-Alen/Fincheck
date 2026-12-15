@@ -1,3 +1,4 @@
+import { categoryNameAliases } from '../categories/default-categories';
 import { accountChangesFromMessage } from './account-intent';
 import { QueuedChatStepDto } from './chat-message.dto';
 import { statedAmountCents, statedOpeningCents } from './expense-amount';
@@ -39,6 +40,9 @@ const INTERNAL_DELIMITER_RE = /,(?!\d)\s*|\s+\b(?:e|and|depois|em\s+seguida|then
 const EXPENSE_CONTINUATION_RE = /^(?:(?:paguei|paid)\s+(?:R\$\s*)?|show\s+R\$\s*)\d[\d.,]*\s*(?:reais?|BRL)?[.!?]*$/iu;
 const ACCOUNT_LEAD = '(?:(?:na|no|em|in|on|from)\\s+(?:[\\p{L}\\p{N}#-]+\\s+){1,5})?';
 const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACCOUNT_LEAD}${ACTION_LEAD}`, 'iu');
+
+const STATED_DATE_RE =
+  /\b(?:hoje|ontem|anteontem|today|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2})\b/iu;
 
 function containsMergedSubclause(clause: string): boolean {
   if (/;/.test(clause)) return true;
@@ -96,6 +100,9 @@ function hasAmbiguousInternalBoundary(clause: string, step: ModelStepIntent): bo
     if (!CLAUSE_HAS_ACTION_RE.test(before)) continue;
 
     const anchorsBefore = anchors.some(anchor => locateWordPhrase(before, anchor));
+    if (!anchors.length && CLAUSE_HAS_ACTION_RE.test(after) && statedAmountCents(before).length) {
+      return true;
+    }
     if (ACTION_AT_START_RE.test(after)) {
       // A bare payment or “jantar e show R$ 120” can complete the named expense.
       if (/^\s+(?:e|and)\s+$/iu.test(delimiter[0]) && step.kind === 'create_expense' && anchorsBefore && EXPENSE_CONTINUATION_RE.test(after)) {
@@ -314,14 +321,20 @@ export function groundChatSteps(
       priorAccountNames.push(explicitClauseAccount);
     }
 
+    const isTransactionCreation = rawStep.kind === 'create_expense' || rawStep.kind === 'create_income';
+    const name = rawStep.name ?? undefined;
+    const dateText = rawStep.dateText ?? undefined;
+    const categoryName = rawStep.categoryName ?? undefined;
     groundedSteps.push(
       stripNullishStepFields({
         kind: rawStep.kind,
-        name: rawStep.name ?? undefined,
+        name: !isTransactionCreation || (name && locateWordPhrase(clause, name)) ? name : undefined,
         amountCents,
-        dateText: rawStep.dateText ?? undefined,
+        dateText: !isTransactionCreation || STATED_DATE_RE.test(clause) ? dateText : undefined,
         accountName: resolvedAccountName,
-        categoryName: rawStep.categoryName ?? undefined,
+        categoryName: !isTransactionCreation || (categoryName && categoryNameAliases(categoryName).some(alias => locateWordPhrase(clause, alias)))
+          ? categoryName
+          : undefined,
         transactionType: rawStep.transactionType,
         targetName: rawStep.targetName,
         targetAccount: statedAccountName(clause, rawStep.targetAccount),

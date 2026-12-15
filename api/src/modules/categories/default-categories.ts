@@ -44,3 +44,11 @@ export function categoryMatchesName(category: CategoryLabel, input: string) {
   return name === normalizedName(category.name)
     || (builtin !== undefined && [builtin.name, builtin.legacyName].some(alias => normalizedName(alias) === name));
 }
+
+export function categoryNameAliases(input: string): string[] {
+  const normalized = normalizedName(input);
+  const builtin = defaults.find(({ name, legacyName }) =>
+    [name, legacyName].some(alias => normalizedName(alias) === normalized),
+  );
+  return builtin ? [builtin.name, builtin.legacyName] : [input];
+}
