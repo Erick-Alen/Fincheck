@@ -37,7 +37,8 @@ const SINGLE_CLAUSE_MODIFIER_AFTER_COMMA_RE =
 
 const INTERNAL_DELIMITER_RE = /,(?!\d)\s*|\s+\b(?:e|and|depois|em\s+seguida|then)\b\s+/giu;
 const EXPENSE_CONTINUATION_RE = /^(?:(?:paguei|paid)\s+(?:R\$\s*)?|show\s+R\$\s*)\d[\d.,]*\s*(?:reais?|BRL)?[.!?]*$/iu;
-const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACTION_LEAD}`, 'iu');
+const ACCOUNT_LEAD = '(?:(?:na|no|em|in|on|from)\\s+(?:[\\p{L}\\p{N}#-]+\\s+){1,5})?';
+const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACCOUNT_LEAD}${ACTION_LEAD}`, 'iu');
 
 function containsMergedSubclause(clause: string): boolean {
   if (/;/.test(clause)) return true;

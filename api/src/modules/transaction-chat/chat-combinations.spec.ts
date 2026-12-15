@@ -46,9 +46,11 @@ describe('Queued clause boundaries', () => {
     ])).toEqual({ kind: 'unsupported' });
   });
 
-  it('keeps the payment with the first expense when the second expense has no name', () => {
+  it.each([
+    'registrei uma despesa hoje na Carteira',
+    'na Carteira registrei uma despesa hoje',
+  ])('keeps the payment with the first expense when the second expense has no name (%s)', (second) => {
     const first = 'Pedi o café e paguei R$ 30';
-    const second = 'registrei uma despesa hoje na Carteira';
     const draft = { kind: 'create_expense', amountCents: 3000 } as const;
     expect(groundChatSteps(`${first} e ${second}.`, [
       { ...coffee, clause: first },
