@@ -72,7 +72,7 @@ export class AuthService {
     if (!matchPassword) {
       throw new UnauthorizedException('Invalid Credentials');
     }
-    const accessToken = await this.jwtService.signAsync({ sub: user.id });
+    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion);
     return { accessToken };
   }
 
@@ -99,7 +99,7 @@ export class AuthService {
       },
     });
 
-    const accessToken = await this.generateAccessToken(user.id);
+    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion);
     return { accessToken };
   }
 
@@ -166,7 +166,7 @@ export class AuthService {
     const outcome = await this.prisma.$transaction(async tx => {
       const user = await tx.user.findFirst({
         where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
-        select: { id: true },
+        select: { id: true, password: true },
       });
       if (!user) {
         return 'invalid' as const;
@@ -206,6 +206,11 @@ export class AuthService {
         return 'invalid' as const;
       }
 
+      const samePassword = await compare(dto.password, user.password);
+      if (samePassword) {
+        return 'same_password' as const;
+      }
+
       const hashedPassword = await hash(dto.password, 12);
       await tx.passwordResetCode.update({
         where: { id: active.id },
@@ -213,10 +218,19 @@ export class AuthService {
       });
       await tx.user.update({
         where: { id: user.id },
-        data: { password: hashedPassword },
+        data: {
+          password: hashedPassword,
+          tokenVersion: { increment: 1 },
+          passwordChangedAt: now,
+        },
       });
       return 'updated' as const;
     });
+
+    if (outcome === 'same_password') {
+      this.logger.warn(JSON.stringify({ event: 'password_reset_rejected', reason: 'same_password', elapsedMs: Date.now() - startedAt }));
+      throw new BadRequestException('New password must be different from your current password.');
+    }
 
     if (outcome !== 'updated') {
       this.logger.warn(JSON.stringify({ event: 'password_reset_rejected', elapsedMs: Date.now() - startedAt }));
@@ -256,7 +270,7 @@ export class AuthService {
     }
   }
 
-  private generateAccessToken(userId: string) {
-    return this.jwtService.signAsync({ sub: userId });
+  private generateAccessToken(userId: string, tokenVersion: number) {
+    return this.jwtService.signAsync({ sub: userId, tokenVersion });
   }
 }

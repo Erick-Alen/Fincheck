@@ -42,8 +42,14 @@ describe('Password recovery routes', () => {
       ...originalEnv,
       DATABASE_URL: databaseUrl,
       JWT_SECRET: 'fincheck-integration-test-secret',
-      ...customEnv,
     };
+    for (const [key, value] of Object.entries(customEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
     const { AppModule } = await import('src/app.module');
     let builder = Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ExpenseIntentExtractor)
@@ -222,6 +228,9 @@ describe('Password recovery routes', () => {
           PASSWORD_RESET_SMTP_HOST: '127.0.0.1',
           PASSWORD_RESET_SMTP_PORT: String(port),
           PASSWORD_RESET_SMTP_FROM: 'noreply@fincheck.local',
+          PASSWORD_RESET_SMTP_SECURE: 'false',
+          PASSWORD_RESET_SMTP_USER: undefined,
+          PASSWORD_RESET_SMTP_PASS: undefined,
         },
         false,
       );
@@ -455,5 +464,73 @@ describe('Password recovery routes', () => {
       warnSpy.mockRestore();
       errSpy.mockRestore();
     }
+  });
+
+  it('revokes prior sessions via tokenVersion and passwordChangedAt after password reset', async () => {
+    const { user, email, password } = await createTestUser('SessionBefore@123');
+    const loginRes = await request(app.getHttpServer())
+      .post(signinPath)
+      .send({ email, password })
+      .expect(200);
+    const oldToken = loginRes.body.accessToken as string;
+
+    await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${oldToken}`)
+      .expect(200);
+
+    await postForgot({ email }).expect(200);
+    const code = sentMessages[0].code;
+
+    // Requesting a reset must not lock out or revoke the active session yet.
+    await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${oldToken}`)
+      .expect(200);
+
+    await postReset({ email, code, password: 'SessionAfter@456' }).expect(200);
+
+    const updatedUser = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { tokenVersion: true, passwordChangedAt: true },
+    });
+    expect(updatedUser.tokenVersion).toBe(1);
+    expect(updatedUser.passwordChangedAt).toBeInstanceOf(Date);
+
+    await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${oldToken}`)
+      .expect(401);
+
+    const nextLoginRes = await request(app.getHttpServer())
+      .post(signinPath)
+      .send({ email, password: 'SessionAfter@456' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${nextLoginRes.body.accessToken as string}`)
+      .expect(200);
+  });
+
+  it('rejects reusing the current password without consuming the valid recovery code', async () => {
+    const { user, email, password } = await createTestUser('SamePassCheck@123');
+    await postForgot({ email }).expect(200);
+    const code = sentMessages[0].code;
+
+    const sameRes = await postReset({ email, code, password }).expect(400);
+    expect(sameRes.body.message).toBe('New password must be different from your current password.');
+
+    const unchangedUser = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { tokenVersion: true, passwordChangedAt: true },
+    });
+    expect(unchangedUser.tokenVersion).toBe(0);
+    expect(unchangedUser.passwordChangedAt).toBeNull();
+
+    await postReset({ email, code, password: 'DifferentPass@789' }).expect(200);
+    await request(app.getHttpServer())
+      .post(signinPath)
+      .send({ email, password: 'DifferentPass@789' })
+      .expect(200);
   });
 });
