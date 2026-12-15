@@ -11,16 +11,18 @@ const ANAPHORIC_ACCOUNT_RE =
   /\b(?:dali|nela|nele|nessa\s+conta|nesta\s+conta|na\s+mesma(?:\s+conta)?|dela|dele|ali|from\s+it|in\s+it|on\s+it|into\s+it|that\s+account|same\s+account|there)\b/i;
 
 const ACTION_LEAD =
-  '(?:crie|cria|criei|criar|cadastre|cadastra|anote|anota|anotar|tire|tira|tirar|lance|lan[çc]a|lan[çc]ar|registre|registra|registrar|paguei|pague|pagar|gastei|gaste|gastar|comprei|compre|comprar|pedi|pe[çc]a|pedir|recebi|receba|receber|ganhei|adicione|adiciona|adicionar|apague|apaga|apagar|exclua|exclui|excluir|remova|remove|remover|edite|edita|editar|altere|altera|alterar|mude|muda|mudar|atualize|atualiza|renomeie|renomeia|liste|listar|mostre|mostrar|exiba|exibe|esconda|esconde|oculte|oculta|abra|abre|abrir|qual|quanto|quais|quantos|quantas|create|created|add|added|record|recorded|log|logged|spend|spent|pay|paid|buy|bought|order|ordered|receive|received|earn|earned|delete|deleted|remove|removed|update|updated|edit|edited|change|changed|rename|renamed|list|show|hide|open|how\\s+much|how\\s+many|what|which)\\b';
+  '(?:crie|cria|criei|criar|cadastrei|cadastre|cadastra|anotei|anote|anota|anotar|tirei|tire|tira|tirar|lancei|lance|lan[çc]a|lan[çc]ar|registrei|registre|registra|registrar|paguei|pague|pagar|gastei|gaste|gastar|comprei|compre|comprar|pedi|pe[çc]a|pedir|recebi|receba|receber|ganhei|adicionei|adicione|adiciona|adicionar|apaguei|apague|apaga|apagar|exclu[ií]|exclua|exclui|excluir|removi|remova|remove|remover|editei|edite|edita|editar|alterei|altere|altera|alterar|mudei|mude|muda|mudar|atualizei|atualize|atualiza|renomeei|renomeie|renomeia|liste|listar|mostre|mostrar|exiba|exibe|esconda|esconde|oculte|oculta|abra|abre|abrir|qual|quanto|quais|quantos|quantas|create|created|add|added|record|recorded|log|logged|spend|spent|pay|paid|buy|bought|order|ordered|receive|received|earn|earned|delete|deleted|remove|removed|update|updated|edit|edited|change|changed|rename|renamed|list|show|hide|open|how\\s+much|how\\s+many|what|which)\\b';
 
 const CLAUSE_HAS_ACTION_RE = new RegExp(`\\b${ACTION_LEAD}`, 'iu');
+
+const TEMPORAL_LEAD = '(?:(?:hoje|ontem|anteontem|today|yesterday)\\s+)?';
 
 const CLAUSE_SPLIT_RE = new RegExp(
   `\\s*(?:` +
     `;\\s*` +
-    `|(?<!\\b(?:Dr|Dra|Sr|Sra|Av|Prof|Mr|Mrs|Ms|St))\\.\\s+(?=${ACTION_LEAD})` +
-    `|,\\s+(?:(?:(?:e|and)\\s+)?(?:depois|em\\s+seguida|then)\\s+|(?:e|and)\\s+)?(?=${ACTION_LEAD})` +
-    `|\\s+(?:(?:(?:e|and)\\s+)?(?:depois|em\\s+seguida|then)|e|and)\\s+(?=${ACTION_LEAD})` +
+    `|(?<!\\b(?:Dr|Dra|Sr|Sra|Av|Prof|Mr|Mrs|Ms|St))\\.\\s+(?=${TEMPORAL_LEAD}${ACTION_LEAD})` +
+    `|,\\s+(?:(?:(?:e|and)\\s+)?(?:depois|em\\s+seguida|then)\\s+|(?:e|and)\\s+)?(?=${TEMPORAL_LEAD}${ACTION_LEAD})` +
+    `|\\s+(?:(?:(?:e|and)\\s+)?(?:depois|em\\s+seguida|then)|e|and)\\s+(?=${TEMPORAL_LEAD}${ACTION_LEAD})` +
   `)`,
   'iu',
 );
@@ -33,11 +35,9 @@ const INTER_CLAUSE_HAS_DELIMITER_RE = /[;,.]|\b(?:e|and|depois|em\s+seguida|then
 const SINGLE_CLAUSE_MODIFIER_AFTER_COMMA_RE =
   /^(?:categoria|category|com|sem|na|no|em|para|por|pelo|pela|de|do|da|dos|das|cor|color|colour|tipo|type|saldo|valor|nome|name|data|date|conta|account|opening|balance|digo|ou\s+seja|isto\s+[ée]|hoje|ontem|anteontem|today|yesterday|with|without|in|on|for|at|from|to|by|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|vinte|trinta|quarenta|cinquenta|cinqüenta|sessenta|setenta|oitenta|noventa|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove)\b/iu;
 
-const SINGLE_CLAUSE_MODIFIER_AFTER_CONJ_RE =
-  /^(?:saldo|valor|cor|color|colour|tipo|type|nome|name|data|date|categoria|category|conta|account|na|no|em|com|sem|para|por|pelo|pela|de|do|da|opening|balance|with|without|in|on|for|at|from)\b/iu;
-
-const AMOUNT_TOKEN_START_RE =
-  /R\$\s*\d|\b(?:\d+(?:[.,]\d+)*|mil|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|vinte|trinta|quarenta|cinquenta|cinqüenta|sessenta|setenta|oitenta|noventa|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove)\s*(?:reais|real|BRL|centavos?)\b/giu;
+const INTERNAL_DELIMITER_RE = /,(?!\d)\s*|\s+\b(?:e|and|depois|em\s+seguida|then)\b\s+/giu;
+const EXPENSE_CONTINUATION_RE = /^(?:(?:paguei|paid)\s+(?:R\$\s*)?|show\s+R\$\s*)\d[\d.,]*\s*(?:reais?|BRL)?[.!?]*$/iu;
+const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACTION_LEAD}`, 'iu');
 
 function containsMergedSubclause(clause: string): boolean {
   if (/;/.test(clause)) return true;
@@ -80,29 +80,31 @@ function locateWordPhrase(haystack: string, phrase: string): { start: number; en
   return { start, end: start + match[1].length };
 }
 
-function hasAmountSeparatedFromSubjectByConjunction(clause: string, step: ModelStepIntent): boolean {
+function hasAmbiguousInternalBoundary(clause: string, step: ModelStepIntent): boolean {
   const anchors = getStepAnchors(step);
-  if (!anchors.length) return false;
+  for (const delimiter of clause.matchAll(INTERNAL_DELIMITER_RE)) {
+    const before = clause.slice(0, delimiter.index);
+    const after = clause.slice(delimiter.index + delimiter[0].length);
+    if (!CLAUSE_HAS_ACTION_RE.test(before)) continue;
 
-  const amountSpans = [...clause.matchAll(AMOUNT_TOKEN_START_RE)].map(m => ({
-    start: m.index!,
-    end: m.index! + m[0].length,
-  }));
-  if (!amountSpans.length) return false;
-
-  for (const anchor of anchors) {
-    const subjectSpan = locateWordPhrase(clause, anchor);
-    if (!subjectSpan) continue;
-    for (const amt of amountSpans) {
-      if (amt.end <= subjectSpan.start) {
-        const between = clause.slice(amt.end, subjectSpan.start);
-        for (const conj of between.matchAll(/\s+(?:e|and)\s+/giu)) {
-          const afterConj = between.slice(conj.index! + conj[0].length) + clause.slice(subjectSpan.start);
-          if (!SINGLE_CLAUSE_MODIFIER_AFTER_CONJ_RE.test(afterConj)) {
-            return true;
-          }
-        }
+    const anchorsBefore = anchors.some(anchor => locateWordPhrase(before, anchor));
+    if (ACTION_AT_START_RE.test(after)) {
+      // A bare payment or “jantar e show R$ 120” can complete the named expense.
+      if (/^\s+(?:e|and)\s+$/iu.test(delimiter[0]) && step.kind === 'create_expense' && anchorsBefore && EXPENSE_CONTINUATION_RE.test(after)) {
+        continue;
       }
+      return true;
+    }
+    if (anchorsBefore || !anchors.some(anchor => locateWordPhrase(after, anchor))) continue;
+
+    const accountChanges = accountChangesFromMessage(before, toSingleModelIntent(step));
+    if (
+      statedAmountCents(before).length ||
+      statedOpeningCents(before).length ||
+      accountChanges.color ||
+      accountChanges.accountType
+    ) {
+      return true;
     }
   }
   return false;
@@ -120,7 +122,7 @@ function validatePartition(message: string, clauses: string[], steps: ModelStepI
         return false;
       }
     }
-    if (hasAmountSeparatedFromSubjectByConjunction(clause, step)) {
+    if (hasAmbiguousInternalBoundary(clause, step)) {
       return false;
     }
   }

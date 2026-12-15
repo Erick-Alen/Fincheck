@@ -7,11 +7,72 @@ import { PrismaService } from 'src/shared/database/prisma.service';
 import { createIntegrationApp } from '../../../test/create-integration-app';
 import { defaultCategories } from '../categories/default-categories';
 import { configuredExpenseExtractor } from './expense-model.provider';
+import { groundChatSteps } from './multi-step-grounding';
 import { TransactionChatService } from './transaction-chat.service';
 
 const messagesPath = '/transaction-chat/messages';
 const confirmPath = (id: string) => `/transaction-chat/proposals/${id}/confirm`;
 const timeZone = 'America/Sao_Paulo';
+
+describe('Queued clause boundaries', () => {
+  const coffee = { kind: 'create_expense', name: 'Café', amountCents: 3000 } as const;
+  const lunch = { kind: 'create_expense', name: 'Almoço', amountCents: 3000 } as const;
+
+  it.each([
+    'paguei 30 e o almoço ficou sem valor',
+    'paguei R$ 30, hoje o almoço ficou sem valor',
+    'paguei R$ 30 e na Carteira o almoço ficou sem valor',
+    'paguei R$ 30 depois o almoço ficou sem valor',
+  ])('rejects an amount assigned across an ambiguous boundary (%s)', (tail) => {
+    const message = `Pedi o café e ${tail}.`;
+    expect(groundChatSteps(message, [coffee, lunch])).toEqual({ kind: 'unsupported' });
+    expect(groundChatSteps(message, [
+      { ...coffee, clause: 'Pedi o café' },
+      { ...lunch, clause: tail },
+    ])).toEqual({ kind: 'unsupported' });
+  });
+
+  it('rejects account changes assigned to a later expense or account', () => {
+    const wallet = { kind: 'update_account', accountName: 'Carteira', clause: 'Abra a Carteira' } as const;
+    const balanceTail = 'mude para saldo de 500 e o almoço ficou sem valor';
+    const accountTail = 'mude para cor verde e tipo corrente e na Reserva mude depois';
+    expect(groundChatSteps(`Abra a Carteira e ${balanceTail}.`, [
+      { ...wallet, openingCents: 50000 },
+      { ...lunch, amountCents: 50000, clause: balanceTail },
+    ])).toEqual({ kind: 'unsupported' });
+    expect(groundChatSteps(`Abra a Carteira e ${accountTail}.`, [
+      wallet,
+      { kind: 'update_account', accountName: 'Reserva', clause: accountTail, color: '#40C057', accountType: 'CHECKING' },
+    ])).toEqual({ kind: 'unsupported' });
+  });
+
+  it('keeps the payment with the first expense when the second expense has no name', () => {
+    const first = 'Pedi o café e paguei R$ 30';
+    const second = 'registrei uma despesa hoje na Carteira';
+    const draft = { kind: 'create_expense', amountCents: 3000 } as const;
+    expect(groundChatSteps(`${first} e ${second}.`, [
+      { ...coffee, clause: first },
+      { ...draft, clause: second },
+    ])).toEqual({
+      kind: 'steps',
+      steps: [coffee, { kind: 'create_expense' }],
+    });
+    expect(groundChatSteps(`${first} e ${second}.`, [
+      { ...coffee, clause: 'Pedi o café' },
+      { ...draft, clause: `paguei R$ 30 e ${second}` },
+    ])).toEqual({ kind: 'unsupported' });
+  });
+
+  it('accepts first-person action verbs and temporal leads', () => {
+    expect(groundChatSteps('Paguei R$ 30 no café, hoje lancei R$ 20 de almoço.', [
+      coffee,
+      { ...lunch, amountCents: 2000 },
+    ])).toEqual({
+      kind: 'steps',
+      steps: [coffee, { ...lunch, amountCents: 2000 }],
+    });
+  });
+});
 
 describe('Chat action combinations', () => {
   let app: INestApplication;
