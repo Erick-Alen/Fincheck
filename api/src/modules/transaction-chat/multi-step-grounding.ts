@@ -383,33 +383,29 @@ export function groundChatSteps(
 export function mergeAccountReplyIntoQueuedStep(
   message: string,
   pendingStep: QueuedChatStepDto,
-  interpreted?: ModelExpenseIntent,
 ): QueuedChatStepDto {
-  const syntheticIntent: ModelExpenseIntent = {
-    ...toSingleModelIntent(pendingStep),
-    kind: 'create_account',
-    name: pendingStep.name ?? interpreted?.name,
-    accountName: pendingStep.accountName ?? interpreted?.accountName,
-    accountType: pendingStep.accountType ?? interpreted?.accountType,
-    color: pendingStep.color ?? interpreted?.color,
-    openingCents: pendingStep.openingCents ?? interpreted?.openingCents ?? interpreted?.amountCents ?? undefined,
-  };
+  if (FOREIGN_CURRENCY_RE.test(message)) return pendingStep;
 
-  const replyChanges = accountChangesFromMessage(message, syntheticIntent);
+  const replyChanges = accountChangesFromMessage(message, toSingleModelIntent(pendingStep));
   const directOpening = statedOpeningCents(message);
-  const replyAmount = directOpening.length === 1 ? directOpening[0] : statedAmountCents(message, true)[0];
+  const bareOpening = /^(?:-?\d[\d.,]*|zero)[.!]?$/iu.test(message)
+    ? statedOpeningCents(`saldo inicial de ${message.replace(/[.!]$/, '')}`)
+    : statedAmountCents(message, true);
+  const amounts = directOpening.length ? directOpening : bareOpening;
+  const openingCents = amounts.length === 1 ? amounts[0] : undefined;
+  const explicitName = /^(?:nome(?:\s+da\s+conta)?|name)\s*(?:[:=]\s*|(?:é|is)\s+)/iu.exec(message);
+  const nameText = message.slice(explicitName?.[0].length ?? 0).replace(/[.!?]+$/, '').trim();
+  const needsName = !pendingStep.name && !pendingStep.accountName;
+  const name = needsName && nameText.length <= 120 && /[\p{L}\p{N}]/u.test(nameText) &&
+    (explicitName || (!amounts.length && !replyChanges.color && !replyChanges.accountType))
+    ? nameText
+    : undefined;
 
   return stripNullishStepFields({
     ...pendingStep,
-    name: pendingStep.name ?? replyChanges.name,
-    accountName: pendingStep.accountName ?? replyChanges.accountName,
-    accountType: pendingStep.accountType ?? replyChanges.accountType,
-    color: pendingStep.color ?? replyChanges.color,
-    openingCents:
-      pendingStep.openingCents !== undefined
-        ? pendingStep.openingCents
-        : replyChanges.openingCents !== undefined
-          ? replyChanges.openingCents
-          : replyAmount,
+    name: pendingStep.name ?? name,
+    accountType: pendingStep.accountType ?? (name ? undefined : replyChanges.accountType),
+    color: pendingStep.color ?? (name ? undefined : replyChanges.color),
+    openingCents: pendingStep.openingCents ?? (name ? undefined : openingCents),
   });
 }

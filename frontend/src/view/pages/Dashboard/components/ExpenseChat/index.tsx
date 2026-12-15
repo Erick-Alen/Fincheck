@@ -33,7 +33,6 @@ type Proposal = ExpenseProposal | ActionProposal;
 type QueueState = {
   stepProgress: StepProgress;
   remainingSteps: QueuedChatStep[];
-  pendingAccountStep?: QueuedChatStep;
 };
 
 const confirmation: Record<Proposal['action'], { label: string; done: string }> = {
@@ -156,6 +155,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const [followUp, setFollowUp] = useState<Clarification | ExpenseSelection | ActionSelection | DashboardChatReply>();
   const [proposal, setProposal] = useState<Proposal>();
   const [queueState, setQueueState] = useState<QueueState>();
+  const [pendingAccountStep, setPendingAccountStep] = useState<QueuedChatStep>();
   const [pending, setPending] = useState<'message' | 'confirm'>();
   const [dictation, setDictation] = useState<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState(30);
@@ -471,11 +471,11 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
           : undefined,
       );
       setProposal(reply.kind === 'proposal' || reply.kind === 'action_proposal' ? reply : undefined);
+      setPendingAccountStep(reply.pendingAccountStep);
       if (inMultiQueue && !autoAdvance && reply.stepProgress) {
         setQueueState({
           stepProgress: reply.stepProgress,
           remainingSteps: reply.remainingSteps ?? [],
-          pendingAccountStep: reply.pendingAccountStep,
         });
       } else {
         setQueueState(undefined);
@@ -493,14 +493,14 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     setError('');
     try {
       const activeQueue = queueState;
-      const completingQueuedAccount = Boolean(activeQueue?.pendingAccountStep && input.message);
+      const completingQueuedAccount = Boolean(pendingAccountStep && input.message);
       const reply = await expenseChatService.prepare({
         correction: proposal?.action === 'CREATE_EXPENSE' && Boolean(input.message) ? true : undefined,
         message: input.message,
         draft: completingQueuedAccount ? undefined : input.draft,
         missingField: completingQueuedAccount || input.deleteExpenseId ? undefined : clarification?.field,
         deleteExpenseId: input.deleteExpenseId,
-        ...(completingQueuedAccount ? { queuedStep: activeQueue?.pendingAccountStep } : {}),
+        ...(completingQueuedAccount ? { queuedStep: pendingAccountStep } : {}),
         ...(activeQueue
           ? {
               stepProgress: activeQueue.stepProgress,
@@ -734,6 +734,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                         disabled={!!pending} onClick={() => {
                           const choiceLabel = option.fields.map(readableFieldDetail).join(' · ');
                           setFollowUp(undefined);
+                          setPendingAccountStep(undefined);
                           setProposal(option);
                           setEntries(previous => [
                             ...previous,
@@ -760,6 +761,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                   setFollowUp(undefined);
                   setProposal(undefined);
                   setQueueState(undefined);
+                  setPendingAccountStep(undefined);
                   setMessage('');
                   setError('');
                   setEntries(previous => [
@@ -825,6 +827,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                   setProposal(undefined);
                   setFollowUp(undefined);
                   setQueueState(undefined);
+                  setPendingAccountStep(undefined);
                   setMessage('');
                   setError('');
                   setEntries(previous => [...previous, { speaker: 'assistant', text: wasQueued

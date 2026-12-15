@@ -1045,6 +1045,42 @@ describe('Fincheck chat', () => {
     }
   });
 
+  it('sends a dictated standalone opening-balance reply with the pending account details', async () => {
+    const pendingAccountStep = { kind: 'create_account', name: 'Mercado Pago', color: '#228BE6', accountType: 'CHECKING' };
+    const handleChat: AxiosAdapter = async config => {
+      if (config.url === transcriptionPath) {
+        return reply(config, { text: 'Saldo inicial de 7 mil reais.' });
+      }
+      const input = JSON.parse(config.data);
+      if (input.message === 'Saldo inicial de 7 mil reais.') {
+        expect(input.queuedStep).toEqual(pendingAccountStep);
+        expect(input.stepProgress).toBeUndefined();
+        return reply(config, {
+          kind: 'action_proposal', action: 'CREATE_ACCOUNT', proposalId: 'account-proposal',
+          message: 'Review the new account.',
+          fields: [{ label: 'Account', detail: 'Mercado Pago' }, { label: 'Opening balance', detail: 'R$ 7.000,00' }],
+        });
+      }
+      return reply(config, { kind: 'notice', message: 'Include the opening balance for the new account.', pendingAccountStep });
+    };
+    const audio = installMockAudioCapture();
+    try {
+      const { user } = await renderApp({ handleChat });
+      const { dialog, composer, send } = await openChat(user);
+      await user.type(composer, 'Crie uma conta chamada Mercado Pago com a cor azul claro.');
+      await user.click(send);
+      expect(await dialog.findByText('Include the opening balance for the new account.')).toBeVisible();
+      await user.click(dialog.getByRole('button', { name: 'Start dictation' }));
+      await user.click(await dialog.findByRole('button', { name: 'Stop' }));
+      await waitFor(() => expect(composer).toHaveValue('Saldo inicial de 7 mil reais.'));
+      await user.click(send);
+      expect(await dialog.findByRole('button', { name: 'Create account' })).toBeVisible();
+      expect(dialog.getByText('R$ 7.000,00')).toBeVisible();
+    } finally {
+      audio.cleanupAudio();
+    }
+  });
+
   it('advances through a multi-action queue one confirmation at a time', async () => {
     const accounts = [account];
     const transactions: Transaction[] = [];

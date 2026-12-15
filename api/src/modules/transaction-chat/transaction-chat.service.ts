@@ -49,17 +49,13 @@ function attachQueueMetadata<T extends { kind: string }>(
   stepProgress?: StepProgressDto,
   remainingSteps?: QueuedChatStepDto[],
 ) {
-  if (!stepProgress || stepProgress.total <= 1 || reply.kind === 'unsupported') {
-    return reply;
-  }
+  if (reply.kind === 'unsupported') return reply;
   const pendingAccountStep =
-    reply.kind === 'notice' && activeStep?.kind === 'create_account' ? activeStep : undefined;
-  return {
-    ...reply,
-    stepProgress,
-    remainingSteps: remainingSteps ?? [],
-    ...(pendingAccountStep ? { pendingAccountStep } : {}),
-  };
+    (reply.kind === 'notice' || reply.kind === 'action_options') && activeStep?.kind === 'create_account'
+      ? activeStep
+      : undefined;
+  const queue = stepProgress && stepProgress.total > 1 ? { stepProgress, remainingSteps: remainingSteps ?? [] } : undefined;
+  return pendingAccountStep || queue ? { ...reply, ...queue, ...(pendingAccountStep ? { pendingAccountStep } : {}) } : reply;
 }
 
 @Injectable()
@@ -147,12 +143,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
         if (input.queuedStep.kind !== 'create_account') {
           throw new BadRequestException('queuedStep only accepts a message when completing account details.');
         }
-        let interpreted: ModelExpenseIntent | undefined;
-        if (!input.queuedStep.name && !input.queuedStep.accountName) {
-          this.consumeQuota(userId, Date.now());
-          interpreted = await this.interpret(message, input.timeZone);
-        }
-        stepToRun = mergeAccountReplyIntoQueuedStep(message, input.queuedStep, interpreted);
+        stepToRun = mergeAccountReplyIntoQueuedStep(message, input.queuedStep);
       }
       const stepReply = await this.prepareGroundedStep(userId, input.timeZone, stepToRun);
       return attachQueueMetadata(stepReply, stepToRun, input.stepProgress, input.remainingSteps);
@@ -273,7 +264,12 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       }, new Date(Date.now() + PROPOSAL_TTL));
     }
     if (kind !== 'create_expense' && kind !== 'create_income') {
-      if (kind === 'create_account' || kind === 'update_account') {
+      if (kind === 'create_account') {
+        const accountStep = { kind, ...accountChangesFromMessage(message, intent) };
+        const reply = await this.prepareGroundedStep(userId, input.timeZone, accountStep);
+        return attachQueueMetadata(reply, accountStep);
+      }
+      if (kind === 'update_account') {
         Object.assign(intent, accountChangesFromMessage(message, intent));
       }
       return this.actions.prepare(userId, input.timeZone, intent, new Date(Date.now() + PROPOSAL_TTL));

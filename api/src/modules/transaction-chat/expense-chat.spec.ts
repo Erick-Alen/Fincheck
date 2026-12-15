@@ -36,7 +36,7 @@ describe('Expense chat', () => {
   const transcribe = vi.fn<SpeechTranscriber['transcribe']>();
   let close: () => Promise<void>;
 
-  function prepare(input = example) {
+  function prepare(input: object = example) {
     return request(app.getHttpServer()).post(messages).set('Authorization', token).send(input);
   }
 
@@ -330,7 +330,7 @@ describe('Expense chat', () => {
     const missingBalance = await prepare({
       timeZone, message: 'Crie uma conta corrente chamada PicPay na cor verde.',
     }).expect(200);
-    expect(missingBalance.body).toEqual({
+    expect(missingBalance.body).toMatchObject({
       kind: 'notice',
       message: 'Include the opening balance for the new account (for example, R$ 0,00).',
     });
@@ -341,7 +341,7 @@ describe('Expense chat', () => {
     const missingColor = await prepare({
       timeZone, message: 'Crie uma conta corrente chamada PicPay com saldo inicial R$ 0.',
     }).expect(200);
-    expect(missingColor.body).toEqual({
+    expect(missingColor.body).toMatchObject({
       kind: 'notice',
       message: 'Include a color for the new account (for example, green or #12B886).',
     });
@@ -349,6 +349,36 @@ describe('Expense chat', () => {
     const canceled = await prepare({ timeZone, message: 'cancelar' }).expect(200);
     expect(canceled.body).toEqual({ kind: 'notice', message: 'Canceled.' });
   });
+
+  it.each([
+    ['Saldo inicial de 7 mil reais.', 7000],
+    ['7000', 7000],
+    ['0', 0],
+    ['-15,50', -15.5],
+  ])(
+    'keeps standalone account details across replies and confirms before writing (%s)', async (balance, initialBalance) => {
+      extract.mockResolvedValueOnce({ scope: 'single', kind: 'create_account' });
+      let response = await prepare({ timeZone, message: 'Crie uma conta.' }).expect(200);
+      for (const [message, prompt] of [
+        ['Mercado Pago', /name/],
+        [balance, /opening balance/],
+        ['azul claro', /color/],
+        ['corrente', /account type/],
+      ] as const) {
+        expect(response.body.message).toMatch(prompt);
+        expect(response.body.pendingAccountStep).toMatchObject({ kind: 'create_account' });
+        expect(response.body.stepProgress).toBeUndefined();
+        response = await prepare({ timeZone, message, queuedStep: response.body.pendingAccountStep }).expect(200);
+      }
+      expect(response.body).toMatchObject({ kind: 'action_proposal', action: 'CREATE_ACCOUNT' });
+      expect(extract).toHaveBeenCalledTimes(1);
+      expect(await prisma.bankAccount.count({ where: { userId, name: 'Mercado Pago' } })).toBe(0);
+      await confirm(response.body.proposalId).expect(200);
+      expect(await prisma.bankAccount.findFirst({ where: { userId, name: 'Mercado Pago' } })).toMatchObject({
+        initialBalance, color: '#228BE6', type: 'CHECKING',
+      });
+    },
+  );
 
   it('updates an account and rechecks linked transactions before cascading deletion', async () => {
     const preview = await say('update_account', { accountName: 'Carteira', name: 'Rainy Day', accountType: 'INVESTMENT', openingCents: 12345 }).expect(200);
