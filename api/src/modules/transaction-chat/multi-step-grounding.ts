@@ -42,7 +42,39 @@ const ACCOUNT_LEAD = '(?:(?:na|no|em|in|on|from)\\s+(?:[\\p{L}\\p{N}#-]+\\s+){1,
 const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACCOUNT_LEAD}${ACTION_LEAD}`, 'iu');
 
 const STATED_DATE_RE =
-  /\b(?:hoje|ontem|anteontem|today|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2})\b/iu;
+  /\b(?:the day before yesterday|hoje|ontem|anteontem|today|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+\d{4})?|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:(?:,\s*|\s+)\d{4})?)\b/giu;
+
+function statedTransactionDate(clause: string, candidate?: string): string | undefined {
+  if (!candidate) return undefined;
+  const dates = [...clause.matchAll(STATED_DATE_RE)].map(([date]) => date.toLowerCase());
+  const distinctDates = [...new Set(dates)];
+  if (distinctDates.length !== 1) return undefined;
+
+  const [stated] = distinctDates;
+  if (/^\D+$/.test(stated) || /^\d{4}-\d{2}-\d{2}$/.test(stated)) return stated;
+
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(candidate);
+  if (!iso) return stated === candidate.toLowerCase() ? candidate : undefined;
+  const [, year, month, day] = iso;
+
+  const numeric = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/.exec(stated);
+  if (numeric) {
+    const [, statedDay, statedMonth, statedYear] = numeric;
+    return Number(statedDay) === Number(day) && Number(statedMonth) === Number(month) && (!statedYear || statedYear === year)
+      ? candidate
+      : undefined;
+  }
+
+  const date = new Date(`${candidate}T12:00:00Z`);
+  if (!Number.isFinite(date.valueOf())) return undefined;
+  const formatMonth = (locale: string) => new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' })
+    .format(date).toLowerCase();
+  const portuguese = `${Number(day)} de ${formatMonth('pt-BR')}`;
+  const english = `${formatMonth('en-US')} ${Number(day)}`;
+  return [portuguese, `${portuguese} de ${year}`, english, `${english}, ${year}`, `${english} ${year}`].includes(stated)
+    ? candidate
+    : undefined;
+}
 
 function containsMergedSubclause(clause: string): boolean {
   if (/;/.test(clause)) return true;
@@ -330,7 +362,7 @@ export function groundChatSteps(
         kind: rawStep.kind,
         name: !isTransactionCreation || (name && locateWordPhrase(clause, name)) ? name : undefined,
         amountCents,
-        dateText: !isTransactionCreation || STATED_DATE_RE.test(clause) ? dateText : undefined,
+        dateText: isTransactionCreation ? statedTransactionDate(clause, dateText) : dateText,
         accountName: resolvedAccountName,
         categoryName: !isTransactionCreation || (categoryName && categoryNameAliases(categoryName).some(alias => locateWordPhrase(clause, alias)))
           ? categoryName

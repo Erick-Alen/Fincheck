@@ -67,9 +67,11 @@ describe('Queued clause boundaries', () => {
     ])).toEqual({ kind: 'unsupported' });
   });
 
-  it('omits the date and category copied from another transaction clause', () => {
+  it.each([
+    ['registre R$ 20 de almoço na Carteira', undefined],
+    ['registre R$ 20 de almoço ontem na Carteira', 'ontem'],
+  ])('uses the date in the active clause and omits a copied category (%s)', (second, expectedDate) => {
     const first = 'Lance R$ 30 de café hoje na Carteira, categoria Alimentação';
-    const second = 'registre R$ 20 de almoço na Carteira';
     const shared = { dateText: 'hoje', accountName: 'Carteira', categoryName: 'Food' };
     expect(groundChatSteps(`${first} e ${second}.`, [
       { ...coffee, ...shared, clause: first },
@@ -78,7 +80,7 @@ describe('Queued clause boundaries', () => {
       kind: 'steps',
       steps: [
         { ...coffee, ...shared },
-        { ...lunch, amountCents: 2000, accountName: 'Carteira' },
+        { ...lunch, amountCents: 2000, accountName: 'Carteira', ...(expectedDate ? { dateText: expectedDate } : {}) },
       ],
     });
   });
