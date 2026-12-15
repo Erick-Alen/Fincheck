@@ -426,6 +426,32 @@ describe('Chat action combinations', () => {
     expect(ambiguousAccountUpdate.body.kind).toBe('unsupported');
   });
 
+  it('prompts for an omitted queued account even when only one account exists', async () => {
+    const account = await prisma.bankAccount.create({
+      data: { userId, name: 'Carteira', type: 'CASH', color: '#40C057', initialBalance: 100 },
+    });
+    const stepProgress = { current: 2, total: 2 };
+    const res = await postMessages({
+      timeZone,
+      stepProgress,
+      queuedStep: { kind: 'create_expense', name: 'Almoço', amountCents: 2000, dateText: 'hoje', categoryName: 'Food' },
+      remainingSteps: [],
+    }).expect(200);
+    expect(res.body).toMatchObject({
+      kind: 'clarification',
+      field: 'accountName',
+      options: [{ id: account.id }],
+      stepProgress,
+    });
+    const resumed = await postMessages({
+      timeZone,
+      stepProgress,
+      draft: { ...res.body.draft, bankAccountId: account.id },
+      remainingSteps: [],
+    }).expect(200);
+    expect(resumed.body).toMatchObject({ kind: 'proposal', stepProgress });
+  });
+
   it('preserves remainingSteps across account and transaction clarifications', async () => {
     extract.mockResolvedValueOnce({
       scope: 'multiple',

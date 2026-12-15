@@ -196,7 +196,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       return attachQueueMetadata(reply, undefined, input.stepProgress, input.remainingSteps);
     }
 
-    const draftReply = await this.resolveTransactionDraft(userId, input.timeZone, draft);
+    const draftReply = await this.resolveTransactionDraft(userId, input.timeZone, draft, Boolean(input.stepProgress && input.stepProgress.total > 1));
     return attachQueueMetadata(draftReply, undefined, input.stepProgress, input.remainingSteps);
   }
 
@@ -233,7 +233,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       accountName: step.accountName ?? undefined,
       categoryName: step.categoryName ?? undefined,
     };
-    return this.resolveTransactionDraft(userId, timeZone, draft);
+    return this.resolveTransactionDraft(userId, timeZone, draft, true);
   }
 
   private async prepareSingleMessageIntent(
@@ -300,10 +300,10 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       draft.categoryName = categoryName;
       delete draft.categoryId;
     }
-    return this.resolveTransactionDraft(userId, input.timeZone, draft);
+    return this.resolveTransactionDraft(userId, input.timeZone, draft, Boolean(input.stepProgress && input.stepProgress.total > 1));
   }
 
-  private async resolveTransactionDraft(userId: string, timeZone: string, draft: ChatDraft) {
+  private async resolveTransactionDraft(userId: string, timeZone: string, draft: ChatDraft, queued: boolean) {
     const name = draft.name?.trim();
     if (!name) {
       return { kind: 'clarification' as const, draft, field: 'name' as const, message: draft.kind === 'create_income' ? 'What was this income for?' : 'What did you pay for?' };
@@ -319,13 +319,14 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(date);
     draft.dateText = displayDate;
+    const isIncome = draft.kind === 'create_income';
     const [accounts, categories] = await Promise.all([
       this.prisma.bankAccount.findMany({ where: { userId }, select: itemFields, orderBy: { name: 'asc' } }),
       this.prisma.category.findMany({
-        where: { userId, type: TransactionType.OUTCOME }, select: { ...itemFields, icon: true }, orderBy: { name: 'asc' },
+        where: { userId, type: isIncome ? TransactionType.INCOME : TransactionType.OUTCOME }, select: { ...itemFields, icon: true }, orderBy: { name: 'asc' },
       }),
     ]);
-    const accountMatches = !draft.bankAccountId && !draft.accountName && accounts.length === 1
+    const accountMatches = !queued && !draft.bankAccountId && !draft.accountName && accounts.length === 1
       ? accounts
       : candidates(accounts, draft.bankAccountId, draft.accountName);
     if (accountMatches.length !== 1) {
@@ -339,7 +340,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     const account = accountMatches[0];
     draft.bankAccountId = account.id;
 
-    if (draft.kind === 'create_income') {
+    if (isIncome && !queued) {
       return this.actions.prepare(userId, timeZone, {
         kind: 'create_income', scope: 'single', name, amountCents: draft.amountCents,
         dateText: displayDate, accountName: account.name, categoryName: draft.categoryName,
@@ -352,12 +353,18 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     if (categoryMatches.length !== 1) {
       return {
         kind: 'clarification' as const, draft, field: 'categoryName' as const,
-        message: 'Which category fits this expense?',
+        message: isIncome ? 'Which category fits this income?' : 'Which category fits this expense?',
         options: (categoryMatches.length ? categoryMatches : categories)
           .map(category => ({ id: category.id, name: categoryLabel(category) })),
       };
     }
     const category = categoryMatches[0];
+    if (isIncome) {
+      return this.actions.prepare(userId, timeZone, {
+        kind: 'create_income', scope: 'single', name, amountCents: draft.amountCents,
+        dateText: displayDate, accountName: account.name, categoryName: category.name,
+      }, new Date(Date.now() + PROPOSAL_TTL));
+    }
 
     const proposal = await this.prisma.expenseChatProposal.create({
       data: {
