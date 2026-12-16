@@ -141,6 +141,14 @@ describe('Password recovery UI', () => {
 
     await user.type(screen.getByLabelText('6-digit code'), '482910');
     await user.type(screen.getByLabelText('New password'), 'NewSecure@2026');
+    await user.type(screen.getByLabelText('Confirm new password'), 'Mismatch@2026');
+    await user.click(screen.getByRole('button', { name: 'Reset password' }));
+
+    expect(await screen.findByText('Passwords do not match')).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+
+    await user.clear(screen.getByLabelText('Confirm new password'));
+    await user.type(screen.getByLabelText('Confirm new password'), 'NewSecure@2026');
     await user.click(screen.getByRole('button', { name: 'Reset password' }));
 
     await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 3000 });
@@ -221,6 +229,7 @@ describe('Password recovery UI', () => {
     await fourth.user.type(screen.getByLabelText('Email'), 'user@fincheck.local');
     await fourth.user.type(screen.getByLabelText('6-digit code'), '000000');
     await fourth.user.type(screen.getByLabelText('New password'), 'AnotherValid@123');
+    await fourth.user.type(screen.getByLabelText('Confirm new password'), 'AnotherValid@123');
     await fourth.user.click(screen.getByRole('button', { name: 'Reset password' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid or expired recovery code.');
 
@@ -246,6 +255,28 @@ describe('Password recovery UI', () => {
 
     await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 3000 });
     expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    view.unmount();
+  });
+
+  it('toggles password visibility independently on reset password fields', async () => {
+    const view = mountAt('/reset-password', { signedIn: false });
+    await screen.findByRole('heading', { name: 'Reset password' }, { timeout: 3000 });
+
+    const newPasswordInput = screen.getByLabelText('New password');
+    const confirmPasswordInput = screen.getByLabelText('Confirm new password');
+
+    expect(newPasswordInput).toHaveAttribute('type', 'password');
+    expect(confirmPasswordInput).toHaveAttribute('type', 'password');
+
+    await view.user.click(screen.getByRole('button', { name: 'Show New password' }));
+    expect(newPasswordInput).toHaveAttribute('type', 'text');
+    expect(confirmPasswordInput).toHaveAttribute('type', 'password');
+
+    await view.user.click(screen.getByRole('button', { name: 'Show Confirm new password' }));
+    expect(confirmPasswordInput).toHaveAttribute('type', 'text');
+
+    await view.user.click(screen.getByRole('button', { name: 'Hide New password' }));
+    expect(newPasswordInput).toHaveAttribute('type', 'password');
     view.unmount();
   });
 });
