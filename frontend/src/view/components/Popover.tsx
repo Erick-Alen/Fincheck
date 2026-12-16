@@ -25,7 +25,7 @@ const PopoverContent = ({ children, className }: PopoverContentProps) => {
     <RdxPopover.Portal>
       <RdxPopover.Content
         className={cn(
-          'bg-white outline-none rounded-xl space-y-1 shadow-[0px_11px_20px_0px_rgba(0,0,0,0.10)] z-50',
+          'bg-white dark:bg-gray-900 dark:border dark:border-gray-800 outline-none rounded-xl space-y-1 shadow-[0px_11px_20px_0px_rgba(0,0,0,0.10)] z-50',
           'data-[side=bottom]:animate-slideUpAndFade data-[side=top]:animate-slideDownAndFade ',
           className
         )}

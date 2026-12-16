@@ -22,14 +22,14 @@ export const ConfirmDeleteModal = ({
   return (
     <Modal onClose={onClose} open title={dialogTitle}>
       <div className='flex flex-col items-center justify-center text-center gap-6'>
-        <div className='w-[52px] h-[52px] bg-red-50 flex items-center justify-center rounded-full'>
-          <TrashIcon className='w-6 h-6 text-red-900' />
+        <div className='w-[52px] h-[52px] bg-red-50 dark:bg-red-950/60 flex items-center justify-center rounded-full'>
+          <TrashIcon className='w-6 h-6 text-red-900 dark:text-red-400' />
         </div>
-        <p className='w-[180px] text-gray-800 font-bold tracking-[-0.5px]'>
+        <p className='w-[180px] text-gray-800 dark:text-gray-100 font-bold tracking-[-0.5px]'>
           {title}
         </p>
         {description && (
-          <p className='w-[280px] text-gray-800 tracking-[-0.5px]'>
+          <p className='w-[280px] text-gray-800 dark:text-gray-300 tracking-[-0.5px]'>
             {description}
           </p>
         )}

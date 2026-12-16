@@ -20,9 +20,9 @@ export function NewAccountForm({ onCreated, onCancel }: NewAccountFormProps) {
   return (
     <form onSubmit={onSubmit} className='space-y-4'>
       <div className='flex flex-col gap-2'>
-        <span className='text-gray-600 tracking-[0.5px] text-xs'>Balance</span>
+        <span className='text-gray-600 dark:text-gray-400 tracking-[0.5px] text-xs'>Balance</span>
         <div className='flex items-center gap-2'>
-          <span className='text-gray-600 tracking-[0.5px] text-lg'>R$</span>
+          <span className='text-gray-600 dark:text-gray-400 tracking-[0.5px] text-lg'>R$</span>
           <Controller
             render={({ field: { onChange, value } }) => (
               <InputCurrency

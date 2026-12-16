@@ -19,14 +19,14 @@ const Login = () => {
   return (
     <>
       <header className='w-full flex flex-col items-center gap-4 text-center'>
-        <h1 className='text-gray-900 text-2xl font-bold tracking-[-1px]'>
+        <h1 className='text-gray-900 dark:text-gray-100 text-2xl font-bold tracking-[-1px]'>
           Sign in
         </h1>
         <p className='space-x-2 tracking-[-0.5px]'>
-          <span className='text-gray-700'>New here?</span>
+          <span className='text-gray-700 dark:text-gray-400'>New here?</span>
           <Link
             to={routes.register}
-            className='text-teal-900 font-medium tracking-[-0.5px]'
+            className='text-teal-900 dark:text-teal-400 font-medium tracking-[-0.5px]'
           >
             Create an account
           </Link>
@@ -35,7 +35,7 @@ const Login = () => {
       {resetMessage && (
         <div
           role='status'
-          className='mt-6 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900'
+          className='mt-6 rounded-lg border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/60 px-4 py-3 text-sm text-teal-900 dark:text-teal-200'
         >
           {resetMessage}
         </div>
@@ -56,7 +56,7 @@ const Login = () => {
         <div className='flex justify-end'>
           <Link
             to={routes.forgotPassword}
-            className='text-sm font-medium text-teal-900 tracking-[-0.5px]'
+            className='text-sm font-medium text-teal-900 dark:text-teal-400 tracking-[-0.5px]'
           >
             Forgot password?
           </Link>

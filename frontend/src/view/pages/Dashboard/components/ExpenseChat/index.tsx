@@ -130,7 +130,7 @@ function readableFieldDetail(field: ChatRow): string {
 function ProposalPreview({ proposal }: { proposal: Proposal }) {
   const fields = proposalFields(proposal);
   return (
-    <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 break-words rounded-2xl bg-teal-50 p-4 text-sm text-gray-800'>
+    <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 break-words rounded-2xl bg-teal-50 dark:bg-teal-950/60 dark:border dark:border-teal-900/60 p-4 text-sm text-gray-800 dark:text-gray-100'>
       {fields.map(field => (
         <div key={field.label} className='contents'>
           <dt>{field.label}</dt>
@@ -634,7 +634,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
       <input ref={composerInputRef} aria-label='Describe your request'
         placeholder={proposal ? 'Describe a correction' : 'Describe your request'} value={message} maxLength={MAX_MESSAGE_LENGTH}
         disabled={!!pending || dictating} onChange={event => setMessage(event.target.value)}
-        className='h-12 min-w-0 flex-1 rounded-2xl border border-gray-300 px-3 text-sm focus:border-teal-700 focus:outline-none disabled:bg-gray-50' />
+        className='h-12 min-w-0 flex-1 rounded-2xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 text-sm focus:border-teal-700 dark:focus:border-teal-500 focus:outline-none disabled:bg-gray-50 dark:disabled:bg-gray-900' />
       {dictation === 'recording' ? (
         <>
           <Button type='button' onClick={stopDictation} className='px-4'>Stop</Button>
@@ -663,24 +663,24 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
         <Dialog.Content onCloseAutoFocus={event => {
           event.preventDefault();
           returnFocusRef.current?.focus();
-        }} className='fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-3xl bg-white p-5 shadow-xl sm:p-6'>
+        }} className='fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-3xl bg-white dark:bg-gray-900 dark:border dark:border-gray-800 p-5 shadow-xl sm:p-6'>
           <div className='flex items-center justify-between gap-4'>
-            <Dialog.Title className='text-lg font-bold text-gray-900'>Fincheck chat</Dialog.Title>
-            <Dialog.Close aria-label='Close chat' className='rounded-lg p-2 text-gray-700 hover:bg-gray-100' disabled={!!pending || creatingAccount}>
+            <Dialog.Title className='text-lg font-bold text-gray-900 dark:text-gray-100'>Fincheck chat</Dialog.Title>
+            <Dialog.Close aria-label='Close chat' className='rounded-lg p-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800' disabled={!!pending || creatingAccount}>
               <Cross2Icon />
             </Dialog.Close>
           </div>
           <Dialog.Description className='sr-only'>View or manage accounts and transactions. Review any changes before confirming.</Dialog.Description>
 
           <div ref={conversation} role='log' aria-label='Expense conversation' hidden={editing} className='min-h-24 space-y-2 overflow-y-auto'>
-            {!entries.length && <p className='rounded-2xl bg-gray-50 p-3 text-sm text-gray-700'>
+            {!entries.length && <p className='rounded-2xl bg-gray-50 dark:bg-gray-800 p-3 text-sm text-gray-700 dark:text-gray-300'>
               Try “I spent R$ 45,90 on lunch yesterday” or “How much did I spend last month?”
             </p>}
             {entries.map((entry, index) => (
-              <div key={index} className={`w-fit max-w-full break-words rounded-2xl px-3 py-2 text-sm ${entry.speaker === 'user' ? 'ml-auto bg-teal-900 text-white' : 'bg-gray-100 text-gray-800'}`}>
+              <div key={index} className={`w-fit max-w-full break-words rounded-2xl px-3 py-2 text-sm ${entry.speaker === 'user' ? 'ml-auto bg-teal-900 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-100'}`}>
                 <p>{entry.text}</p>
                 {!!entry.rows?.length && (
-                  <ul className='mt-2 divide-y divide-gray-200'>
+                  <ul className='mt-2 divide-y divide-gray-200 dark:divide-gray-700'>
                     {entry.rows.map((row, rowIndex) => (
                       <li key={rowIndex} className='py-1'>
                         <p className='font-medium'>{row.label}</p>
@@ -719,7 +719,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                     <Button type='button' variant='ghost' className='h-auto w-full flex-col items-start gap-1 px-4 py-2 text-left text-sm'
                       disabled={!!pending} onClick={() => void prepare({ label: option.name, deleteExpenseId: option.id })}>
                       <span>{option.name} · {formatBrl.format(option.amountCents / 100)}</span>
-                      <span className='text-xs text-gray-700'>{formatDate(new Date(`${option.date}T12:00:00Z`), 'UTC')} · {option.account}</span>
+                      <span className='text-xs text-gray-700 dark:text-gray-400'>{formatDate(new Date(`${option.date}T12:00:00Z`), 'UTC')} · {option.account}</span>
                     </Button>
                   </li>
                 ))}
@@ -778,21 +778,21 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
               </Button>
             )}
             {queueState && (
-              <p className='w-fit rounded-xl bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-900'>
+              <p className='w-fit rounded-xl bg-teal-50 dark:bg-teal-950/60 px-3 py-1 text-xs font-semibold text-teal-900 dark:text-teal-300'>
                 Step {queueState.stepProgress.current} of {queueState.stepProgress.total}
               </p>
             )}
             {proposal && <ProposalPreview proposal={proposal} />}
           </div>
 
-          {pending && <p role='status' className='text-sm text-gray-700'>{pending === 'message' ? 'Preparing response…' : 'Confirming change…'}</p>}
-          {!pending && dictation === 'recording' && <p role='status' className='text-sm text-teal-900'>Recording… {countdown}</p>}
-          {!pending && dictation === 'transcribing' && <p role='status' className='text-sm text-gray-700'>Transcribing…</p>}
-          {error && <p role='alert' className='text-sm text-red-700'>{error}</p>}
+          {pending && <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>{pending === 'message' ? 'Preparing response…' : 'Confirming change…'}</p>}
+          {!pending && dictation === 'recording' && <p role='status' className='text-sm text-teal-900 dark:text-teal-400'>Recording… {countdown}</p>}
+          {!pending && dictation === 'transcribing' && <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>Transcribing…</p>}
+          {error && <p role='alert' className='text-sm text-red-700 dark:text-red-400'>{error}</p>}
 
           {creatingAccount && clarification ? (
-            <div className='min-h-0 overflow-y-auto border-t border-gray-200 p-1 pt-4'>
-              <h3 className='mb-3 text-base font-semibold text-gray-900'>New account</h3>
+            <div className='min-h-0 overflow-y-auto border-t border-gray-200 dark:border-gray-800 p-1 pt-4'>
+              <h3 className='mb-3 text-base font-semibold text-gray-900 dark:text-gray-100'>New account</h3>
               <NewAccountForm
                 onCancel={() => setCreatingAccount(false)}
                 onCreated={account => {

@@ -28,7 +28,7 @@ export const Fab = () => {
             New Income
           </DropdownMenu.Item>
           <DropdownMenu.Item className='gap-2 px-3 py-2 [&>svg]:h-10 [&>svg]:w-10 [&>svg]:shrink-0' onClick={() => setChatOpen(true)}>
-            <span aria-hidden='true' className='grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-teal-800'>
+            <span aria-hidden='true' className='grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300'>
               <ChatBubbleIcon className='h-5 w-5' />
             </span>
             Fincheck chat

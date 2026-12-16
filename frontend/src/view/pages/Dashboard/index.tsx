@@ -1,4 +1,5 @@
 import { Logo } from '@/view/components/Logo';
+import { ThemeToggle } from '@/view/components/ThemeToggle';
 import { UserMenu } from '@/view/components/UserMenu';
 import { Accounts } from './components/Accounts';
 import { Transactions } from './components/Transactions/index.tsx';
@@ -18,8 +19,11 @@ const Dashboard = () => {
         {({ accountBeingEdited, isNewTransactionModalOpen }) => (
           <div className='h-full p-4 md:px-8 md:pb-16 md:pt-6 flex flex-col gap-4'>
             <header className='h-10 flex items-center justify-between'>
-              <Logo className='h-6 text-teal-900' />
-              <UserMenu />
+              <Logo className='h-6 text-teal-900 dark:text-teal-400' />
+              <div className='flex items-center gap-2'>
+                <ThemeToggle />
+                <UserMenu />
+              </div>
             </header>
 
             <main className='flex-1 flex flex-col md:flex-row gap-4 max-h-full'>

@@ -16,11 +16,11 @@ export const TransactionTypeDropdown = ({
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
-        <button className='flex items-center gap-2'>
+        <button className='flex items-center gap-2 text-gray-800 dark:text-gray-200'>
           {selectedType === 'INCOME' && <IncomeIcon color />}
           {selectedType === 'OUTCOME' && <ExpensesIcon color />}
           {selectedType === undefined && <TransactionsIcon color />}
-          <span className='text-sm text-gray-800 tracking-[-0.5] font-medium'>
+          <span className='text-sm text-gray-800 dark:text-gray-200 tracking-[-0.5] font-medium'>
             {selectedType === 'INCOME' && 'Income'}
             {selectedType === 'OUTCOME' && 'Expenses'}
             {selectedType === undefined && 'Transactions'}

@@ -49,11 +49,11 @@ export const EditAccountModal = () => {
       >
         <form onSubmit={onSubmit}>
           <div className='mt-10 flex flex-col gap-4'>
-            <span className='text-gray-600 tracking-[0.5px] text-xs'>
+            <span className='text-gray-600 dark:text-gray-400 tracking-[0.5px] text-xs'>
               Opening balance
             </span>
             <div className='flex items-center gap-2'>
-              <span className='text-gray-600 tracking-[0.5px] text-lg'>R$</span>
+              <span className='text-gray-600 dark:text-gray-400 tracking-[0.5px] text-lg'>R$</span>
               <Controller
                 render={({ field: { onChange, value } }) => (
                   <InputCurrency

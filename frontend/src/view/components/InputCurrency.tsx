@@ -17,8 +17,8 @@ export const InputCurrency = ({ ariaLabel, error, onChange, value }: InputCurren
         decimalSeparator=','
         thousandSeparator='.'
         className={cn(
-          'w-full text-gray-800 text-[32px] font-bold tracking-[1px] outline-none',
-          error && 'text-red-900'
+          'w-full bg-transparent text-gray-800 dark:text-gray-100 text-[32px] font-bold tracking-[1px] outline-none',
+          error && 'text-red-900 dark:text-red-400'
         )}
         value={value}
         onChange={(e) => onChange?.(e.target.value)}

@@ -23,12 +23,12 @@ export const Modal = ({ children, title, open, rightAction, onClose }: ModalProp
         <RdxDialog.Content
           aria-describedby={undefined}
           className={cn(
-            'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl z-50 p-6 space-y-10 w-full max-w-[400px]',
+            'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-gray-900 dark:border dark:border-gray-800 rounded-2xl z-50 p-6 space-y-10 w-full max-w-[400px]',
             'data-[state=open]:animate-contentShow',
             'shadow-[0px_11px_20px_0px_rgba(0,0,0,0.10)]'
           )}
         >
-          <header className='h-12 flex justify-between items-center text-gray-800'>
+          <header className='h-12 flex justify-between items-center text-gray-800 dark:text-gray-100'>
             <button
               type='button'
               aria-label='Close dialog'

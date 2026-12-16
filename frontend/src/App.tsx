@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Router } from './router';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './app/context/AuthContext';
+import { ThemeProvider } from './app/context/ThemeContext';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 
 export const App = () => {
@@ -22,11 +23,13 @@ export const App = () => {
     //   </header>
     // </div>
     <QueryClientProvider client={queryClient}>
-      <ReactQueryDevtools buttonPosition='bottom-left' />
-      <AuthProvider>
-        <Router />
-        <Toaster />
-      </AuthProvider>
+      <ThemeProvider>
+        <ReactQueryDevtools buttonPosition='bottom-left' />
+        <AuthProvider>
+          <Router />
+          <Toaster />
+        </AuthProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 };

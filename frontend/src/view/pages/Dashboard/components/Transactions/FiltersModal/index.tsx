@@ -30,7 +30,7 @@ export const FiltersModal: FC<FiltersModalProps> = ({
   return (
     <Modal open={open} onClose={onClose} title='Filters'>
       <div>
-        <span className='text-lg font-bold tracking-[-1px] mt-2 text-gray-800'>
+        <span className='text-lg font-bold tracking-[-1px] mt-2 text-gray-800 dark:text-gray-100'>
           Account
         </span>
         <div className='mt-2 space-y-2'>
@@ -39,8 +39,8 @@ export const FiltersModal: FC<FiltersModalProps> = ({
               key={account.id}
               onClick={() => handleSelectionBankAccountId(account.id)}
               className={cn(
-                'p-2 rounded-2xl w-full text-left hover:bg-gray-100 transition-colors',
-                selectedBankAccountId === account.id && '!bg-gray-200'
+                'p-2 rounded-2xl w-full text-left text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors',
+                selectedBankAccountId === account.id && '!bg-gray-200 dark:!bg-gray-800'
               )}
             >
               {account.name}
@@ -49,7 +49,7 @@ export const FiltersModal: FC<FiltersModalProps> = ({
         </div>
       </div>
 
-      <div className='mt-10 text-gray-800'>
+      <div className='mt-10 text-gray-800 dark:text-gray-100'>
         <span className='text-lg font-bold tracking-[-1px]'>Year</span>
 
         <div className='mt-2 w-52 flex items-center justify-between'>

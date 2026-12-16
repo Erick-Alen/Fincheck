@@ -55,7 +55,7 @@ export const ColorsDropdownInput = ({
         <DropdownMenu.Trigger>
           <button
             className={cn(
-              'w-full bg-white rounded-lg border border-gray-500 text-gray-700 p-3 h-[52px] placeholder-shown:pt-0 focus:outline-slate-600 transition-all text-left relative',
+              'w-full bg-white dark:bg-gray-900 rounded-lg border border-gray-500 dark:border-gray-700 text-gray-700 dark:text-gray-200 p-3 h-[52px] placeholder-shown:pt-0 focus:outline-slate-600 dark:focus:outline-teal-500 transition-all text-left relative',
               error && '!border-red-500 ! focus:!outline-red-500',
               className
             )}
@@ -63,7 +63,7 @@ export const ColorsDropdownInput = ({
             Color
             <div className='absolute right-3 top-1/2 -translate-y-1/2'>
               {!selectedColor && (
-                <ChevronDownIcon className='w-6 h-6 text-gray-800' />
+                <ChevronDownIcon className='w-6 h-6 text-gray-800 dark:text-gray-300' />
               )}
               {selectedColor && (
                 <ColorIcon color={selectedColor.color} bg={selectedColor.bg} />

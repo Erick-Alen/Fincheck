@@ -59,14 +59,14 @@ const ForgotPassword = () => {
   return (
     <>
       <header className='w-full flex flex-col items-center gap-4 text-center'>
-        <h1 className='text-gray-900 text-2xl font-bold tracking-[-1px]'>
+        <h1 className='text-gray-900 dark:text-gray-100 text-2xl font-bold tracking-[-1px]'>
           Recover password
         </h1>
         <p className='space-x-2 tracking-[-0.5px]'>
-          <span className='text-gray-700'>Remembered your password?</span>
+          <span className='text-gray-700 dark:text-gray-400'>Remembered your password?</span>
           <Link
             to={routes.login}
-            className='text-teal-900 font-medium tracking-[-0.5px]'
+            className='text-teal-900 dark:text-teal-400 font-medium tracking-[-0.5px]'
           >
             Sign in
           </Link>
@@ -76,7 +76,7 @@ const ForgotPassword = () => {
       {apiError && (
         <div
           role='alert'
-          className='mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900'
+          className='mt-6 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/60 px-4 py-3 text-sm text-red-900 dark:text-red-300'
         >
           {apiError}
         </div>

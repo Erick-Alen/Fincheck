@@ -12,7 +12,7 @@ type ExpenseDetailsFormProps = {
   onCancel: () => void;
 };
 
-const fieldClass = 'w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-teal-700 focus:outline-none';
+const fieldClass = 'w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 focus:border-teal-700 dark:focus:border-teal-500 focus:outline-none';
 
 export function ExpenseDetailsForm({ preview, pending, onReview, onCancel }: ExpenseDetailsFormProps) {
   const { accounts } = useBankAccounts();
@@ -55,8 +55,8 @@ export function ExpenseDetailsForm({ preview, pending, onReview, onCancel }: Exp
   return (
     <form onSubmit={submit} className='flex min-h-0 flex-col gap-4'>
       <div className='min-h-0 space-y-3 overflow-y-auto p-1'>
-        <h3 className='text-base font-semibold text-gray-900'>Edit expense details</h3>
-        <fieldset disabled={pending} className='grid gap-3 text-sm font-medium text-gray-800 sm:grid-cols-2'>
+        <h3 className='text-base font-semibold text-gray-900 dark:text-gray-100'>Edit expense details</h3>
+        <fieldset disabled={pending} className='grid gap-3 text-sm font-medium text-gray-800 dark:text-gray-200 sm:grid-cols-2'>
           <label className='grid gap-1 sm:col-span-2'>
             Description
             <input ref={description} name='name' defaultValue={preview.name} required maxLength={120} className={fieldClass} />
@@ -89,7 +89,7 @@ export function ExpenseDetailsForm({ preview, pending, onReview, onCancel }: Exp
             </select>
           </label>
         </fieldset>
-        {validationError && <p role='alert' className='text-sm text-red-700'>{validationError}</p>}
+        {validationError && <p role='alert' className='text-sm text-red-700 dark:text-red-400'>{validationError}</p>}
       </div>
       <div className='flex flex-wrap justify-end gap-2'>
         <Button type='button' variant='ghost' disabled={pending} onClick={onCancel}>Back to preview</Button>
