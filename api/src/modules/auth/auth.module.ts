@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { env } from 'src/shared/config/env';
-import { AuthController } from './auth.controller';
+import { AuthController, OAuthLinkController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OAuthProviderRegistry } from './oauth.providers';
 import { configuredPasswordResetMailer, PasswordResetMailer } from './password-reset.mailer';
@@ -14,7 +14,7 @@ import { configuredPasswordResetMailer, PasswordResetMailer } from './password-r
       signOptions: { expiresIn: '1d' },
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, OAuthLinkController],
   providers: [
     AuthService,
     {
@@ -26,6 +26,6 @@ import { configuredPasswordResetMailer, PasswordResetMailer } from './password-r
       useFactory: () => configuredPasswordResetMailer(process.env),
     },
   ],
-  exports: [PasswordResetMailer],
+  exports: [PasswordResetMailer, OAuthProviderRegistry],
 })
 export class AuthModule {}

@@ -46,6 +46,14 @@ interface OAuthStatePayload {
   redirectUri: string;
 }
 
+interface OAuthLinkStatePayload {
+  kind: 'oauth_link_state';
+  provider: string;
+  codeVerifier: string;
+  redirectUri: string;
+  userId: string;
+}
+
 interface LockedResetRow {
   id: string;
   code_hash: string;
@@ -195,7 +203,7 @@ export class AuthService {
         where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
         select: { id: true, password: true },
       });
-      if (!user || !user.password) {
+      if (!user) {
         return 'invalid' as const;
       }
 
@@ -233,7 +241,7 @@ export class AuthService {
         return 'invalid' as const;
       }
 
-      const samePassword = await compare(dto.password, user.password);
+      const samePassword = user.password ? await compare(dto.password, user.password) : false;
       if (samePassword) {
         return 'same_password' as const;
       }
@@ -275,7 +283,7 @@ export class AuthService {
     };
   }
 
-  async startOAuth(provider: string, redirectUri?: string) {
+  private validateOAuthStart(provider: string, redirectUri?: string) {
     const adapter = this.oauthProviders.get(provider);
     if (!adapter) {
       throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
@@ -295,12 +303,25 @@ export class AuthService {
 
     const codeVerifier = crypto.randomBytes(32).toString('base64url');
     const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+
+    return {
+      adapter,
+      redirectUri: parsedRedirect.toString(),
+      codeVerifier,
+      codeChallenge,
+    };
+  }
+
+  async startOAuth(provider: string, redirectUri?: string) {
+    const { adapter, redirectUri: validatedRedirectUri, codeVerifier, codeChallenge } =
+      this.validateOAuthStart(provider, redirectUri);
+
     const state = await this.jwtService.signAsync(
       {
         kind: 'oauth_state',
         provider: adapter.provider,
         codeVerifier,
-        redirectUri: parsedRedirect.toString(),
+        redirectUri: validatedRedirectUri,
       } satisfies OAuthStatePayload,
       { secret: env.jwtSecret, expiresIn: '10m' },
     );
@@ -309,9 +330,120 @@ export class AuthService {
       authorizationUrl: adapter.buildAuthorizationUrl({
         state,
         codeChallenge,
-        redirectUri: parsedRedirect.toString(),
+        redirectUri: validatedRedirectUri,
       }),
     };
+  }
+
+  async startOAuthLink(userId: string, provider: string, redirectUri?: string) {
+    const { adapter, redirectUri: validatedRedirectUri, codeVerifier, codeChallenge } =
+      this.validateOAuthStart(provider, redirectUri);
+
+    const state = await this.jwtService.signAsync(
+      {
+        kind: 'oauth_link_state',
+        provider: adapter.provider,
+        codeVerifier,
+        redirectUri: validatedRedirectUri,
+        userId,
+      } satisfies OAuthLinkStatePayload,
+      { secret: env.jwtSecret, expiresIn: '10m' },
+    );
+
+    return {
+      authorizationUrl: adapter.buildAuthorizationUrl({
+        state,
+        codeChallenge,
+        redirectUri: validatedRedirectUri,
+      }),
+    };
+  }
+
+  async completeOAuthLink(userId: string, provider: string, dto: OAuthCallbackDto) {
+    const adapter = this.oauthProviders.get(provider);
+    if (!adapter) {
+      throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
+    }
+    if (!adapter.isConfigured()) {
+      throw new ServiceUnavailableException(`OAuth provider ${provider} is not configured.`);
+    }
+
+    let statePayload: OAuthLinkStatePayload;
+    try {
+      statePayload = await this.jwtService.verifyAsync<OAuthLinkStatePayload>(dto.state, {
+        secret: env.jwtSecret,
+      });
+    } catch {
+      throw new BadRequestException('Invalid or expired OAuth link state.');
+    }
+
+    if (
+      statePayload.kind !== 'oauth_link_state' ||
+      statePayload.provider !== adapter.provider ||
+      statePayload.redirectUri !== dto.redirectUri ||
+      statePayload.userId !== userId
+    ) {
+      throw new BadRequestException('Invalid or expired OAuth link state.');
+    }
+
+    let profile;
+    try {
+      profile = await adapter.exchangeCode({
+        code: dto.code,
+        codeVerifier: statePayload.codeVerifier,
+        redirectUri: dto.redirectUri,
+      });
+    } catch {
+      throw new ServiceUnavailableException(`Could not verify ${provider} sign-in.`);
+    }
+
+    if (!profile.emailVerified) {
+      throw new BadRequestException('Verified email is required to link a social account.');
+    }
+
+    const outcome = await this.prisma.$transaction(async tx => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, deletedAt: true },
+      });
+      if (!user || user.deletedAt !== null) {
+        throw new UnauthorizedException('User account is not active.');
+      }
+
+      const existingLink = await tx.oAuthAccount.findUnique({
+        where: {
+          provider_providerAccountId: {
+            provider: adapter.provider,
+            providerAccountId: profile.providerAccountId,
+          },
+        },
+        select: { userId: true },
+      });
+
+      if (existingLink) {
+        if (existingLink.userId !== userId) {
+          return 'conflict' as const;
+        }
+        return 'already_linked' as const;
+      }
+
+      await tx.oAuthAccount.create({
+        data: {
+          userId,
+          provider: adapter.provider,
+          providerAccountId: profile.providerAccountId,
+        },
+      });
+      return 'linked' as const;
+    });
+
+    if (outcome === 'conflict') {
+      this.logger.warn(JSON.stringify({ event: 'oauth_account_link_conflict', provider: adapter.provider, userId }));
+      throw new ConflictException(`This ${adapter.provider} account is already linked to another Fincheck user.`);
+    }
+
+    this.logger.log(JSON.stringify({ event: 'oauth_account_linked', provider: adapter.provider, userId }));
+    return { linked: true, provider: adapter.provider };
   }
 
   async completeOAuth(provider: string, dto: OAuthCallbackDto) {

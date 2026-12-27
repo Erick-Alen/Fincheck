@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
+import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
 import { SetPublic } from 'src/shared/decorators/SetPublic';
 import { AuthService } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
@@ -77,5 +78,29 @@ export class AuthController {
   @HttpCode(200)
   reactivate(@Body() dto: ReactivateAccountDto, @Req() req: Request) {
     return this.authService.reactivateAccount(dto, extractClientIp(req));
+  }
+}
+
+@Controller('auth/oauth')
+export class OAuthLinkController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Get(':provider/link/start')
+  startOAuthLink(
+    @ActiveUserId() userId: string,
+    @Param('provider') provider: string,
+    @Query('redirectUri') redirectUri: string,
+  ) {
+    return this.authService.startOAuthLink(userId, provider, redirectUri);
+  }
+
+  @Post(':provider/link/callback')
+  @HttpCode(200)
+  completeOAuthLink(
+    @ActiveUserId() userId: string,
+    @Param('provider') provider: string,
+    @Body() dto: OAuthCallbackDto,
+  ) {
+    return this.authService.completeOAuthLink(userId, provider, dto);
   }
 }

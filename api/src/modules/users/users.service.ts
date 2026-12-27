@@ -9,11 +9,14 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { compare, hash } from 'bcryptjs';
 import * as crypto from 'node:crypto';
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { UsersRepository } from 'src/shared/database/repositories/users.repositories';
 import { ConfirmAccountDeletionDto } from '../auth/dto/reactivate-account.dto';
+import { OAuthProviderRegistry } from '../auth/oauth.providers';
 import { PasswordResetMailer } from '../auth/password-reset.mailer';
+import { SetPasswordDto } from './dto/set-password.dto';
 
 const DELETION_CODE_TTL_MINUTES = 15;
 const DELETION_CODE_WINDOW_MS = DELETION_CODE_TTL_MINUTES * 60_000;
@@ -50,6 +53,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     private readonly usersRepo: UsersRepository,
     private readonly prisma: PrismaService,
     private readonly mailer: PasswordResetMailer,
+    private readonly oauthProviders: OAuthProviderRegistry,
   ) {}
 
   onModuleInit() {
@@ -262,6 +266,105 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       message: 'Account scheduled for deletion. You can reactivate within 30 days.',
       scheduledPurgeAt: outcome.scheduledPurgeAt.toISOString(),
     };
+  }
+
+  async getConnections(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        password: true,
+        oauthAccounts: {
+          select: { provider: true, createdAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found.');
+    }
+
+    return {
+      hasPassword: user.password !== null,
+      enabledProviders: this.oauthProviders.enabledProviders(),
+      linkedProviders: user.oauthAccounts.map(account => ({
+        provider: account.provider,
+        createdAt: account.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async unlinkOAuthProvider(userId: string, provider: string) {
+    const adapter = this.oauthProviders.get(provider);
+    if (!adapter) {
+      throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
+    }
+
+    await this.prisma.$transaction(async tx => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, password: true },
+      });
+      if (!user) {
+        throw new NotFoundException('User not found.');
+      }
+
+      const accounts = await tx.oAuthAccount.findMany({
+        where: { userId },
+        select: { id: true, provider: true },
+      });
+      const matching = accounts.filter(account => account.provider === adapter.provider);
+      if (matching.length === 0) {
+        throw new NotFoundException(`Provider ${adapter.provider} is not linked to this account.`);
+      }
+
+      const remainingCount = accounts.length - matching.length;
+      if (user.password === null && remainingCount === 0) {
+        throw new BadRequestException(
+          'Cannot disconnect your last sign-in method. Set a password or link another provider first.',
+        );
+      }
+
+      await tx.oAuthAccount.deleteMany({
+        where: { userId, provider: adapter.provider },
+      });
+    });
+
+    this.logger.log(JSON.stringify({ event: 'oauth_account_unlinked', provider: adapter.provider, userId }));
+    return { unlinked: true, provider: adapter.provider };
+  }
+
+  async setPassword(userId: string, dto: SetPasswordDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, password: true },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found.');
+    }
+
+    const initial = user.password === null;
+    if (user.password !== null) {
+      if (!dto.currentPassword) {
+        throw new BadRequestException('Current password is required.');
+      }
+      const matchesCurrent = await compare(dto.currentPassword, user.password);
+      if (!matchesCurrent) {
+        throw new BadRequestException('Current password is incorrect.');
+      }
+      const samePassword = await compare(dto.password, user.password);
+      if (samePassword) {
+        throw new BadRequestException('New password must be different from your current password.');
+      }
+    }
+
+    const hashedPassword = await hash(dto.password, 12);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: hashedPassword },
+    });
+
+    this.logger.log(JSON.stringify({ event: 'password_updated', userId, initial }));
+    return { message: initial ? 'Password created successfully.' : 'Password updated successfully.' };
   }
 
   async purgeExpiredDeletedAccounts(now = new Date()) {

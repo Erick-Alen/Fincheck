@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import type { Request } from 'express';
 import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
 import { Roles } from 'src/shared/decorators/Roles';
 import { ConfirmAccountDeletionDto } from '../auth/dto/reactivate-account.dto';
+import { SetPasswordDto } from './dto/set-password.dto';
 import { UsersService } from './users.service';
 
 function extractClientIp(req: Request): string {
@@ -36,6 +37,22 @@ export class UsersController {
   @HttpCode(200)
   confirmDeletion(@ActiveUserId() userId: string, @Body() dto: ConfirmAccountDeletionDto) {
     return this.usersService.confirmAccountDeletion(userId, dto);
+  }
+
+  @Get('/me/connections')
+  getConnections(@ActiveUserId() userId: string) {
+    return this.usersService.getConnections(userId);
+  }
+
+  @Delete('/me/connections/:provider')
+  unlinkConnection(@ActiveUserId() userId: string, @Param('provider') provider: string) {
+    return this.usersService.unlinkOAuthProvider(userId, provider);
+  }
+
+  @Post('/me/password')
+  @HttpCode(200)
+  setPassword(@ActiveUserId() userId: string, @Body() dto: SetPasswordDto) {
+    return this.usersService.setPassword(userId, dto);
   }
 
   @Roles(UserRole.ADMIN)
