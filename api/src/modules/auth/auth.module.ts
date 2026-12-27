@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { env } from 'src/shared/config/env';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { OAuthProviderRegistry } from './oauth.providers';
 import { configuredPasswordResetMailer, PasswordResetMailer } from './password-reset.mailer';
 
 @Module({
@@ -16,6 +17,10 @@ import { configuredPasswordResetMailer, PasswordResetMailer } from './password-r
   controllers: [AuthController],
   providers: [
     AuthService,
+    {
+      provide: OAuthProviderRegistry,
+      useFactory: () => new OAuthProviderRegistry(),
+    },
     {
       provide: PasswordResetMailer,
       useFactory: () => configuredPasswordResetMailer(process.env),

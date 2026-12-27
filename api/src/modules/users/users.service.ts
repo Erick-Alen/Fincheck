@@ -1,18 +1,28 @@
 import { Injectable } from '@nestjs/common';
+import { PrismaService } from 'src/shared/database/prisma.service';
 import { UsersRepository } from 'src/shared/database/repositories/users.repositories';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly usersRepo: UsersRepository) { }
+  constructor(
+    private readonly usersRepo: UsersRepository,
+    private readonly prisma: PrismaService,
+  ) {}
+
   getUserById(userId: string) {
     return this.usersRepo.findUnique({
       where: { id: userId },
       select: {
         name: true,
         email: true,
-      }
+        role: true,
+      },
     });
-    return { userId };
+  }
+
+  async getAdminSummary() {
+    const usersCount = await this.prisma.user.count();
+    return { usersCount };
   }
 }
 // const category = await this.usersRepo.category.createMany({

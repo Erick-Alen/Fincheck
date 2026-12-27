@@ -10,11 +10,19 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserRole {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
 model User {
   id                String    @id @default(uuid()) @db.Uuid
   name              String
   email             String    @unique
-  password          String
+  password          String?
+  role              UserRole  @default(USER)
   tokenVersion      Int       @default(0) @map("token_version")
   passwordChangedAt DateTime? @map("password_changed_at")
 
@@ -23,6 +31,8 @@ model User {
   transactions Transaction[]
   expenseChatProposals ExpenseChatProposal[]
   passwordResetCodes PasswordResetCode[]
+  oauthAccounts OAuthAccount[]
+  emailOtpCodes EmailOtpCode[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -141,4 +151,33 @@ model PasswordResetCode {
   @@index([userId, consumedAt])
   @@index([expiresAt])
   @@map("password_reset_codes")
+}
+
+model OAuthAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+model EmailOtpCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("email_otp_codes")
 }

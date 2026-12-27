@@ -9,15 +9,21 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { UserRole } from '@prisma/client';
 import { compare, hash } from 'bcryptjs';
 import * as crypto from 'node:crypto';
+import { env } from 'src/shared/config/env';
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { UsersRepository } from 'src/shared/database/repositories/users.repositories';
 import { defaultCategories } from '../categories/default-categories';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { OAuthCallbackDto } from './dto/oauth-callback.dto';
+import { OtpRequestDto } from './dto/otp-request.dto';
+import { OtpVerifyDto } from './dto/otp-verify.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SigninDto } from './dto/signin.dto';
 import { SignUpDto } from './dto/signup.dto';
+import { OAuthProviderRegistry } from './oauth.providers';
 import { PasswordResetMailer } from './password-reset.mailer';
 
 const RESET_TTL_MINUTES = 15;
@@ -28,6 +34,15 @@ const MAX_CODE_ATTEMPTS = 5;
 const NEUTRAL_FORGOT_MESSAGE = 'If an account exists for that email, a 6-digit recovery code has been sent.';
 const RESET_SUCCESS_MESSAGE = 'Password updated. You can now sign in.';
 const INVALID_CODE_MESSAGE = 'Invalid or expired recovery code.';
+const NEUTRAL_OTP_MESSAGE = 'If an account exists for that email, a 6-digit sign-in code has been sent.';
+const INVALID_OTP_MESSAGE = 'Invalid or expired sign-in code.';
+
+interface OAuthStatePayload {
+  kind: 'oauth_state';
+  provider: string;
+  codeVerifier: string;
+  redirectUri: string;
+}
 
 interface LockedResetRow {
   id: string;
@@ -52,12 +67,15 @@ export class AuthService {
   private readonly logger = new Logger(AuthService.name);
   private readonly forgotBuckets = new Map<string, number[]>();
   private readonly resetBuckets = new Map<string, number[]>();
+  private readonly otpRequestBuckets = new Map<string, number[]>();
+  private readonly otpVerifyBuckets = new Map<string, number[]>();
 
   constructor(
     private readonly usersRepo: UsersRepository,
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mailer: PasswordResetMailer,
+    private readonly oauthProviders: OAuthProviderRegistry,
   ) {}
 
   async signin(signInDto: SigninDto) {
@@ -65,14 +83,14 @@ export class AuthService {
     const user = await this.usersRepo.findUnique({
       where: { email },
     });
-    if (!user) {
+    if (!user || !user.password) {
       throw new UnauthorizedException('Invalid Credentials');
     }
     const matchPassword = await compare(password, user.password);
     if (!matchPassword) {
       throw new UnauthorizedException('Invalid Credentials');
     }
-    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion);
+    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion, user.role);
     return { accessToken };
   }
 
@@ -99,7 +117,7 @@ export class AuthService {
       },
     });
 
-    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion);
+    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion, user.role);
     return { accessToken };
   }
 
@@ -168,7 +186,7 @@ export class AuthService {
         where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
         select: { id: true, password: true },
       });
-      if (!user) {
+      if (!user || !user.password) {
         return 'invalid' as const;
       }
 
@@ -241,6 +259,283 @@ export class AuthService {
     return { message: RESET_SUCCESS_MESSAGE };
   }
 
+  listProviders() {
+    return {
+      oauth: this.oauthProviders.enabledProviders(),
+      emailOtp: true,
+    };
+  }
+
+  async startOAuth(provider: string, redirectUri?: string) {
+    const adapter = this.oauthProviders.get(provider);
+    if (!adapter) {
+      throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
+    }
+    if (!adapter.isConfigured()) {
+      throw new ServiceUnavailableException(`OAuth provider ${provider} is not configured.`);
+    }
+    let parsedRedirect: URL;
+    try {
+      parsedRedirect = new URL(redirectUri ?? '');
+    } catch {
+      throw new BadRequestException('Valid redirectUri is required.');
+    }
+    if (parsedRedirect.protocol !== 'http:' && parsedRedirect.protocol !== 'https:') {
+      throw new BadRequestException('Valid redirectUri is required.');
+    }
+
+    const codeVerifier = crypto.randomBytes(32).toString('base64url');
+    const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+    const state = await this.jwtService.signAsync(
+      {
+        kind: 'oauth_state',
+        provider: adapter.provider,
+        codeVerifier,
+        redirectUri: parsedRedirect.toString(),
+      } satisfies OAuthStatePayload,
+      { secret: env.jwtSecret, expiresIn: '10m' },
+    );
+
+    return {
+      authorizationUrl: adapter.buildAuthorizationUrl({
+        state,
+        codeChallenge,
+        redirectUri: parsedRedirect.toString(),
+      }),
+    };
+  }
+
+  async completeOAuth(provider: string, dto: OAuthCallbackDto) {
+    const adapter = this.oauthProviders.get(provider);
+    if (!adapter) {
+      throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
+    }
+    if (!adapter.isConfigured()) {
+      throw new ServiceUnavailableException(`OAuth provider ${provider} is not configured.`);
+    }
+
+    let statePayload: OAuthStatePayload;
+    try {
+      statePayload = await this.jwtService.verifyAsync<OAuthStatePayload>(dto.state, {
+        secret: env.jwtSecret,
+      });
+    } catch {
+      throw new BadRequestException('Invalid or expired OAuth state.');
+    }
+
+    if (
+      statePayload.kind !== 'oauth_state' ||
+      statePayload.provider !== adapter.provider ||
+      statePayload.redirectUri !== dto.redirectUri
+    ) {
+      throw new BadRequestException('Invalid or expired OAuth state.');
+    }
+
+    let profile;
+    try {
+      profile = await adapter.exchangeCode({
+        code: dto.code,
+        codeVerifier: statePayload.codeVerifier,
+        redirectUri: dto.redirectUri,
+      });
+    } catch {
+      throw new ServiceUnavailableException(`Could not verify ${provider} sign-in.`);
+    }
+
+    if (!profile.emailVerified) {
+      throw new BadRequestException('Verified email is required for social sign-in.');
+    }
+
+    const normalizedEmail = profile.email.trim().toLowerCase();
+    const result = await this.prisma.$transaction(async tx => {
+      const existingLink = await tx.oAuthAccount.findUnique({
+        where: {
+          provider_providerAccountId: {
+            provider: adapter.provider,
+            providerAccountId: profile.providerAccountId,
+          },
+        },
+        include: {
+          user: { select: { id: true, tokenVersion: true, role: true } },
+        },
+      });
+      if (existingLink) {
+        return { user: existingLink.user, linkedExisting: true };
+      }
+
+      const existingUser = await tx.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+        select: { id: true, tokenVersion: true, role: true },
+      });
+      if (existingUser) {
+        await tx.oAuthAccount.create({
+          data: {
+            userId: existingUser.id,
+            provider: adapter.provider,
+            providerAccountId: profile.providerAccountId,
+          },
+        });
+        return { user: existingUser, linkedExisting: true };
+      }
+
+      const createdUser = await tx.user.create({
+        data: {
+          name: profile.name.trim() || normalizedEmail.split('@')[0],
+          email: normalizedEmail,
+          password: null,
+          categories: { createMany: { data: defaultCategories } },
+          oauthAccounts: {
+            create: {
+              provider: adapter.provider,
+              providerAccountId: profile.providerAccountId,
+            },
+          },
+        },
+        select: { id: true, tokenVersion: true, role: true },
+      });
+      return { user: createdUser, linkedExisting: false };
+    });
+
+    this.logger.log(
+      JSON.stringify({
+        event: 'oauth_login_completed',
+        provider: adapter.provider,
+        userId: result.user.id,
+        linkedExisting: result.linkedExisting,
+      }),
+    );
+    const accessToken = await this.generateAccessToken(
+      result.user.id,
+      result.user.tokenVersion,
+      result.user.role,
+    );
+    return { accessToken };
+  }
+
+  async requestEmailOtp(dto: OtpRequestDto, clientIp: string) {
+    const startedAt = Date.now();
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    this.enforceRateLimit(this.otpRequestBuckets, FORGOT_MAX_PER_WINDOW, normalizedEmail, clientIp, startedAt);
+
+    const user = await this.prisma.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+      select: { id: true, email: true },
+    });
+
+    if (!user) {
+      this.logger.log(JSON.stringify({ event: 'otp_requested', matched: false, elapsedMs: Date.now() - startedAt }));
+      return { message: NEUTRAL_OTP_MESSAGE };
+    }
+
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+    const codeHash = hashResetCode(user.id, code);
+    const now = new Date(startedAt);
+    const expiresAt = new Date(startedAt + RESET_WINDOW_MS);
+
+    const created = await this.prisma.$transaction(async tx => {
+      await tx.emailOtpCode.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+      return tx.emailOtpCode.create({
+        data: {
+          userId: user.id,
+          codeHash,
+          attempts: 0,
+          expiresAt,
+        },
+        select: { id: true },
+      });
+    });
+
+    try {
+      await this.mailer.sendResetCode({
+        to: user.email,
+        code,
+        expiresInMinutes: RESET_TTL_MINUTES,
+        purpose: 'login',
+      });
+    } catch {
+      await this.prisma.emailOtpCode.update({
+        where: { id: created.id },
+        data: { consumedAt: new Date() },
+      });
+      throw new ServiceUnavailableException('Could not send sign-in code. Try again later.');
+    }
+
+    this.logger.log(JSON.stringify({ event: 'otp_requested', matched: true, userId: user.id, elapsedMs: Date.now() - startedAt }));
+    return { message: NEUTRAL_OTP_MESSAGE };
+  }
+
+  async verifyEmailOtp(dto: OtpVerifyDto, clientIp: string) {
+    const startedAt = Date.now();
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    this.enforceRateLimit(this.otpVerifyBuckets, RESET_MAX_PER_WINDOW, normalizedEmail, clientIp, startedAt);
+
+    const verifiedUser = await this.prisma.$transaction(async tx => {
+      const user = await tx.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+        select: { id: true, tokenVersion: true, role: true },
+      });
+      if (!user) {
+        return null;
+      }
+
+      const rows = await tx.$queryRaw<LockedResetRow[]>`
+        SELECT id, code_hash, attempts, expires_at, consumed_at
+        FROM email_otp_codes
+        WHERE user_id = ${user.id}::uuid
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE
+      `;
+      const active = rows[0];
+      const now = new Date();
+      if (!active || active.consumed_at !== null) {
+        return null;
+      }
+      if (active.expires_at.getTime() <= now.getTime() || active.attempts >= MAX_CODE_ATTEMPTS) {
+        await tx.emailOtpCode.update({
+          where: { id: active.id },
+          data: { consumedAt: now },
+        });
+        return null;
+      }
+
+      const candidateHash = hashResetCode(user.id, dto.code);
+      if (!digestsMatch(active.code_hash, candidateHash)) {
+        const nextAttempts = active.attempts + 1;
+        await tx.emailOtpCode.update({
+          where: { id: active.id },
+          data: {
+            attempts: nextAttempts,
+            ...(nextAttempts >= MAX_CODE_ATTEMPTS ? { consumedAt: now } : {}),
+          },
+        });
+        return null;
+      }
+
+      await tx.emailOtpCode.update({
+        where: { id: active.id },
+        data: { consumedAt: now },
+      });
+      return user;
+    });
+
+    if (!verifiedUser) {
+      this.logger.warn(JSON.stringify({ event: 'otp_rejected', elapsedMs: Date.now() - startedAt }));
+      throw new BadRequestException(INVALID_OTP_MESSAGE);
+    }
+
+    this.logger.log(JSON.stringify({ event: 'otp_verified', userId: verifiedUser.id, elapsedMs: Date.now() - startedAt }));
+    const accessToken = await this.generateAccessToken(
+      verifiedUser.id,
+      verifiedUser.tokenVersion,
+      verifiedUser.role,
+    );
+    return { accessToken };
+  }
+
   private enforceRateLimit(
     buckets: Map<string, number[]>,
     maxRequests: number,
@@ -270,7 +565,7 @@ export class AuthService {
     }
   }
 
-  private generateAccessToken(userId: string, tokenVersion: number) {
-    return this.jwtService.signAsync({ sub: userId, tokenVersion });
+  private generateAccessToken(userId: string, tokenVersion: number, role: UserRole) {
+    return this.jwtService.signAsync({ sub: userId, tokenVersion, role });
   }
 }

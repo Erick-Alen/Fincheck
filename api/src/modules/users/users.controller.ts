@@ -1,6 +1,8 @@
-import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
 import { UsersService } from './users.service';
 import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
+import { Roles } from 'src/shared/decorators/Roles';
 
 @Controller('users')
 export class UsersController {
@@ -8,9 +10,13 @@ export class UsersController {
 
   @Get('/me')
   me(@ActiveUserId() userId: string) {
-    // const { userId } = request
+    return this.usersService.getUserById(userId);
+  }
 
-    return this.usersService.getUserById(userId); 
+  @Roles(UserRole.ADMIN)
+  @Get('/admin/summary')
+  adminSummary() {
+    return this.usersService.getAdminSummary();
   }
 
 

@@ -1,8 +1,11 @@
-import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { SetPublic } from 'src/shared/decorators/SetPublic';
 import { AuthService } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { OAuthCallbackDto } from './dto/oauth-callback.dto';
+import { OtpRequestDto } from './dto/otp-request.dto';
+import { OtpVerifyDto } from './dto/otp-verify.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SigninDto } from './dto/signin.dto';
 import { SignUpDto } from './dto/signup.dto';
@@ -39,5 +42,33 @@ export class AuthController {
   @HttpCode(200)
   resetPassword(@Body() dto: ResetPasswordDto, @Req() req: Request) {
     return this.authService.resetPassword(dto, extractClientIp(req));
+  }
+
+  @Get('providers')
+  listProviders() {
+    return this.authService.listProviders();
+  }
+
+  @Get('oauth/:provider/start')
+  startOAuth(@Param('provider') provider: string, @Query('redirectUri') redirectUri: string) {
+    return this.authService.startOAuth(provider, redirectUri);
+  }
+
+  @Post('oauth/:provider/callback')
+  @HttpCode(200)
+  completeOAuth(@Param('provider') provider: string, @Body() dto: OAuthCallbackDto) {
+    return this.authService.completeOAuth(provider, dto);
+  }
+
+  @Post('otp/request')
+  @HttpCode(200)
+  requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
+    return this.authService.requestEmailOtp(dto, extractClientIp(req));
+  }
+
+  @Post('otp/verify')
+  @HttpCode(200)
+  verifyOtp(@Body() dto: OtpVerifyDto, @Req() req: Request) {
+    return this.authService.verifyEmailOtp(dto, extractClientIp(req));
   }
 }

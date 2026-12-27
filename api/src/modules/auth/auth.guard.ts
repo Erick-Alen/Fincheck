@@ -48,7 +48,7 @@ export class AuthGuard implements CanActivate {
       });
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, tokenVersion: true, passwordChangedAt: true },
+        select: { id: true, tokenVersion: true, passwordChangedAt: true, role: true },
       });
       if (!user) {
         throw new UnauthorizedException('Invalid access token');
@@ -70,6 +70,7 @@ export class AuthGuard implements CanActivate {
       // 💡 We're assigning the payload to the request object here
       // so that we can access it in our route handlers
       request['userId'] = payload.sub;
+      request['userRole'] = user.role;
     } catch {
       throw new UnauthorizedException('Invalid access token');
     }
