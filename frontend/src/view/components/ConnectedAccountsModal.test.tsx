@@ -96,7 +96,7 @@ describe('ConnectedAccountsModal and OAuth link callback', () => {
       await waitFor(() =>
         expect(startLinkSpy).toHaveBeenCalledWith(
           'microsoft',
-          'http://localhost:5173/oauth/callback/microsoft?mode=link',
+          'http://localhost:5173/oauth/callback/microsoft/link',
         ),
       );
       expect(assignMock).toHaveBeenCalledWith(
@@ -122,9 +122,10 @@ describe('ConnectedAccountsModal and OAuth link callback', () => {
           signOut: vi.fn(),
         }}
       >
-        <MemoryRouter initialEntries={['/oauth/callback/microsoft?mode=link&code=c1&state=s1']}>
+        <MemoryRouter initialEntries={['/oauth/callback/microsoft/link?code=c1&state=s1']}>
           <Routes>
             <Route path='/oauth/callback/:provider' element={<OAuthCallback />} />
+            <Route path='/oauth/callback/:provider/link' element={<OAuthCallback />} />
             <Route path='/' element={<div>Dashboard Home</div>} />
           </Routes>
         </MemoryRouter>
@@ -135,7 +136,7 @@ describe('ConnectedAccountsModal and OAuth link callback', () => {
       expect(completeLinkSpy).toHaveBeenCalledWith('microsoft', {
         code: 'c1',
         state: 's1',
-        redirectUri: `${window.location.origin}/oauth/callback/microsoft?mode=link`,
+        redirectUri: `${window.location.origin}/oauth/callback/microsoft/link`,
       }),
     );
     expect(await screen.findByText('Dashboard Home')).toBeInTheDocument();

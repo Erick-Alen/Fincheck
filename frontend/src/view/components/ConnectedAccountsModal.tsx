@@ -74,7 +74,7 @@ export function ConnectedAccountsModal({ open, onClose }: ConnectedAccountsModal
     setStatusMessage(null);
     setLinkingProvider(provider);
     try {
-      const redirectUri = `${window.location.origin}/oauth/callback/${provider}?mode=link`;
+      const redirectUri = `${window.location.origin}/oauth/callback/${provider}/link`;
       const { authorizationUrl } = await authService.startOAuthLink(provider, redirectUri);
       window.location.assign(authorizationUrl);
     } catch (error) {

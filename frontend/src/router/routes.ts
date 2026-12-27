@@ -4,5 +4,6 @@ export const routes = {
   forgotPassword: '/forgot-password',
   resetPassword: '/reset-password',
   oauthCallback: '/oauth/callback/:provider',
+  oauthLinkCallback: '/oauth/callback/:provider/link',
   dashboard: '/',
 };

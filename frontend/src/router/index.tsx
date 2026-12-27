@@ -28,6 +28,7 @@ export const Router = () => {
 
           <Route element={<AuthLayout />}>
             <Route path={routes.oauthCallback} element={<OAuthCallback />} />
+            <Route path={routes.oauthLinkCallback} element={<OAuthCallback />} />
           </Route>
 
           <Route element={<AuthGuard isPrivate />}>

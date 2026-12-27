@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/hooks/useAuth';
 import { authService } from '@/app/services/authService';
 import type { OAuthProviderSlug } from '@/app/services/authService/providers';
@@ -23,11 +23,13 @@ function extractOAuthError(error: unknown, fallback: string): string {
 const OAuthCallback = () => {
   const { provider } = useParams<{ provider: string }>();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { signIn } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
-  const isLinkMode = searchParams.get('mode') === 'link';
+  const isPathLink = location.pathname.endsWith('/link');
+  const isLinkMode = isPathLink || searchParams.get('mode') === 'link';
 
   useEffect(() => {
     if (started.current) return;
@@ -48,7 +50,9 @@ const OAuthCallback = () => {
 
     const slug: OAuthProviderSlug = provider;
     if (isLinkMode) {
-      const redirectUri = `${window.location.origin}/oauth/callback/${slug}?mode=link`;
+      const redirectUri = isPathLink
+        ? `${window.location.origin}/oauth/callback/${slug}/link`
+        : `${window.location.origin}/oauth/callback/${slug}?mode=link`;
       authService
         .completeOAuthLink(slug, { code, state, redirectUri })
         .then(() => navigate(routes.dashboard, { replace: true }))
@@ -64,7 +68,7 @@ const OAuthCallback = () => {
         navigate(routes.dashboard, { replace: true });
       })
       .catch(err => setError(extractOAuthError(err, 'Could not complete social sign-in. Try again.')));
-  }, [isLinkMode, navigate, provider, searchParams, signIn]);
+  }, [isLinkMode, isPathLink, navigate, provider, searchParams, signIn]);
 
   if (error) {
     return (
