@@ -31,6 +31,25 @@ export async function completeOAuth(
   return data;
 }
 
+export async function startOAuthLink(provider: OAuthProviderSlug, redirectUri: string) {
+  const { data } = await httpClient.get<{ authorizationUrl: string }>(
+    `/auth/oauth/${provider}/link/start`,
+    { params: { redirectUri } },
+  );
+  return data;
+}
+
+export async function completeOAuthLink(
+  provider: OAuthProviderSlug,
+  body: { code: string; state: string; redirectUri: string },
+) {
+  const { data } = await httpClient.post<{ linked: boolean; provider: OAuthProviderSlug }>(
+    `/auth/oauth/${provider}/link/callback`,
+    body,
+  );
+  return data;
+}
+
 export async function requestEmailOtp(body: { email: string }) {
   const { data } = await httpClient.post<{ message: string }>('/auth/otp/request', body);
   return data;

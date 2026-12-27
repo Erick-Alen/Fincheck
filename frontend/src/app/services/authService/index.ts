@@ -1,9 +1,11 @@
 import { forgotPassword } from './forgotPassword';
 import {
   completeOAuth,
+  completeOAuthLink,
   getProviders,
   requestEmailOtp,
   startOAuth,
+  startOAuthLink,
   verifyEmailOtp,
 } from './providers';
 import { resetPassword } from './resetPassword';
@@ -18,6 +20,8 @@ export const authService = {
   getProviders,
   startOAuth,
   completeOAuth,
+  startOAuthLink,
+  completeOAuthLink,
   requestEmailOtp,
   verifyEmailOtp,
 };

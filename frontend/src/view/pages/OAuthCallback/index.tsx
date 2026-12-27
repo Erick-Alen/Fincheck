@@ -1,17 +1,33 @@
+import { isAxiosError } from 'axios';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/hooks/useAuth';
 import { authService } from '@/app/services/authService';
 import type { OAuthProviderSlug } from '@/app/services/authService/providers';
 import { routes } from '@/router/routes';
 import { Spinner } from '@/view/components/Spinner';
 
+function extractOAuthError(error: unknown, fallback: string): string {
+  if (isAxiosError(error)) {
+    const data: unknown = error.response?.data;
+    if (data !== null && typeof data === 'object' && 'message' in data) {
+      if (typeof data.message === 'string') return data.message;
+      if (Array.isArray(data.message) && typeof data.message[0] === 'string') {
+        return data.message[0];
+      }
+    }
+  }
+  return fallback;
+}
+
 const OAuthCallback = () => {
   const { provider } = useParams<{ provider: string }>();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { signIn } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
+  const isLinkMode = searchParams.get('mode') === 'link';
 
   useEffect(() => {
     if (started.current) return;
@@ -31,18 +47,30 @@ const OAuthCallback = () => {
     }
 
     const slug: OAuthProviderSlug = provider;
+    if (isLinkMode) {
+      const redirectUri = `${window.location.origin}/oauth/callback/${slug}?mode=link`;
+      authService
+        .completeOAuthLink(slug, { code, state, redirectUri })
+        .then(() => navigate(routes.dashboard, { replace: true }))
+        .catch(err => setError(extractOAuthError(err, 'Could not link social account. Try again.')));
+      return;
+    }
+
     const redirectUri = `${window.location.origin}/oauth/callback/${slug}`;
     authService
       .completeOAuth(slug, { code, state, redirectUri })
-      .then(({ accessToken }) => signIn(accessToken))
-      .catch(() => setError('Could not complete social sign-in. Try again.'));
-  }, [provider, searchParams, signIn]);
+      .then(({ accessToken }) => {
+        signIn(accessToken);
+        navigate(routes.dashboard, { replace: true });
+      })
+      .catch(err => setError(extractOAuthError(err, 'Could not complete social sign-in. Try again.')));
+  }, [isLinkMode, navigate, provider, searchParams, signIn]);
 
   if (error) {
     return (
       <div className='flex flex-col items-center gap-4 text-center'>
         <h1 className='text-gray-900 dark:text-gray-100 text-2xl font-bold tracking-[-1px]'>
-          Sign-in failed
+          {isLinkMode ? 'Account linking failed' : 'Sign-in failed'}
         </h1>
         <div
           role='alert'
@@ -51,10 +79,10 @@ const OAuthCallback = () => {
           {error}
         </div>
         <Link
-          to={routes.login}
+          to={isLinkMode ? routes.dashboard : routes.login}
           className='text-teal-900 dark:text-teal-400 font-medium tracking-[-0.5px]'
         >
-          Back to sign in
+          {isLinkMode ? 'Back to dashboard' : 'Back to sign in'}
         </Link>
       </div>
     );
@@ -64,7 +92,7 @@ const OAuthCallback = () => {
     <div className='flex flex-col items-center gap-4 text-center'>
       <Spinner className='w-8 h-8' />
       <p className='text-sm text-gray-700 dark:text-gray-300'>
-        Completing sign-in…
+        {isLinkMode ? 'Linking account…' : 'Completing sign-in…'}
       </p>
     </div>
   );

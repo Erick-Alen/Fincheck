@@ -23,8 +23,11 @@ export const Router = () => {
               <Route path={routes.register} element={<Register />} />
               <Route path={routes.forgotPassword} element={<ForgotPassword />} />
               <Route path={routes.resetPassword} element={<ResetPassword />} />
-              <Route path={routes.oauthCallback} element={<OAuthCallback />} />
             </Route>
+          </Route>
+
+          <Route element={<AuthLayout />}>
+            <Route path={routes.oauthCallback} element={<OAuthCallback />} />
           </Route>
 
           <Route element={<AuthGuard isPrivate />}>
