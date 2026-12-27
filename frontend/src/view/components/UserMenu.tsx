@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { useAuth } from '@/app/hooks/useAuth';
+import { DeleteAccountModal } from './DeleteAccountModal';
 import { DropdownMenu as DDM } from './Dropdown';
-import { ExitIcon } from '@radix-ui/react-icons';
+import { ExitIcon, TrashIcon } from '@radix-ui/react-icons';
 
 export const UserMenu = () => {
   const { signOut, user } = useAuth();
+  const [deleteOpen, setDeleteOpen] = useState(false);
   return (
     <div className='flex items-center gap-2'>
       {user?.name && (
@@ -24,13 +27,20 @@ export const UserMenu = () => {
           </button>
         </DDM.Trigger>
 
-        <DDM.PortalContent className='w-28 cursor-pointer outline-none'>
+        <DDM.PortalContent className='w-40 cursor-pointer outline-none'>
+          <DDM.Item onClick={() => setDeleteOpen(true)} className='flex items-center justify-between outline-none text-red-700 dark:text-red-400'>
+            Delete account
+            <TrashIcon />
+          </DDM.Item>
           <DDM.Item onClick={signOut} className='flex items-center justify-between outline-none'>
             Sign out
             <ExitIcon />
           </DDM.Item>
         </DDM.PortalContent>
       </DDM.Root>
+      {deleteOpen && (
+        <DeleteAccountModal open={deleteOpen} onClose={() => setDeleteOpen(false)} />
+      )}
     </div>
   );
 };

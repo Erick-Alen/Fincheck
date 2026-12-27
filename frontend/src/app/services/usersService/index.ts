@@ -1,5 +1,9 @@
+import { confirmDeletion, exportData, requestDeletion } from './accountDeletion';
 import { me } from './me';
 
 export const usersService = {
-  me
-}
+  me,
+  exportData,
+  requestDeletion,
+  confirmDeletion,
+};
