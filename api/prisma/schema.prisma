@@ -25,6 +25,8 @@ model User {
   role              UserRole  @default(USER)
   tokenVersion      Int       @default(0) @map("token_version")
   passwordChangedAt DateTime? @map("password_changed_at")
+  deletedAt         DateTime? @map("deleted_at")
+  scheduledPurgeAt  DateTime? @map("scheduled_purge_at")
 
   bankAccounts BankAccount[]
   categories   Category[]
@@ -33,6 +35,7 @@ model User {
   passwordResetCodes PasswordResetCode[]
   oauthAccounts OAuthAccount[]
   emailOtpCodes EmailOtpCode[]
+  accountDeletionCodes AccountDeletionCode[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -180,4 +183,19 @@ model EmailOtpCode {
 
   @@index([userId, createdAt])
   @@map("email_otp_codes")
+}
+
+model AccountDeletionCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  codeHash   String    @map("code_hash")
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("account_deletion_codes")
 }

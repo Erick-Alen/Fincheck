@@ -48,9 +48,9 @@ export class AuthGuard implements CanActivate {
       });
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, tokenVersion: true, passwordChangedAt: true, role: true },
+        select: { id: true, tokenVersion: true, passwordChangedAt: true, role: true, deletedAt: true },
       });
-      if (!user) {
+      if (!user || user.deletedAt !== null) {
         throw new UnauthorizedException('Invalid access token');
       }
       if (

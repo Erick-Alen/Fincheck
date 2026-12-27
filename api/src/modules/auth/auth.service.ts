@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -20,6 +21,7 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { OAuthCallbackDto } from './dto/oauth-callback.dto';
 import { OtpRequestDto } from './dto/otp-request.dto';
 import { OtpVerifyDto } from './dto/otp-verify.dto';
+import { ReactivateAccountDto } from './dto/reactivate-account.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SigninDto } from './dto/signin.dto';
 import { SignUpDto } from './dto/signup.dto';
@@ -89,6 +91,13 @@ export class AuthService {
     const matchPassword = await compare(password, user.password);
     if (!matchPassword) {
       throw new UnauthorizedException('Invalid Credentials');
+    }
+    if (user.deletedAt !== null) {
+      throw new ForbiddenException({
+        message: 'Account scheduled for deletion.',
+        code: 'ACCOUNT_PENDING_DELETION',
+        scheduledPurgeAt: user.scheduledPurgeAt,
+      });
     }
     const accessToken = await this.generateAccessToken(user.id, user.tokenVersion, user.role);
     return { accessToken };
@@ -356,7 +365,7 @@ export class AuthService {
           },
         },
         include: {
-          user: { select: { id: true, tokenVersion: true, role: true } },
+          user: { select: { id: true, tokenVersion: true, role: true, deletedAt: true, scheduledPurgeAt: true } },
         },
       });
       if (existingLink) {
@@ -365,7 +374,7 @@ export class AuthService {
 
       const existingUser = await tx.user.findFirst({
         where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
-        select: { id: true, tokenVersion: true, role: true },
+        select: { id: true, tokenVersion: true, role: true, deletedAt: true, scheduledPurgeAt: true },
       });
       if (existingUser) {
         await tx.oAuthAccount.create({
@@ -393,8 +402,19 @@ export class AuthService {
         },
         select: { id: true, tokenVersion: true, role: true },
       });
-      return { user: createdUser, linkedExisting: false };
+      return {
+        user: { ...createdUser, deletedAt: null as Date | null, scheduledPurgeAt: null as Date | null },
+        linkedExisting: false,
+      };
     });
+
+    if (result.user.deletedAt !== null) {
+      throw new ForbiddenException({
+        message: 'Account scheduled for deletion.',
+        code: 'ACCOUNT_PENDING_DELETION',
+        scheduledPurgeAt: result.user.scheduledPurgeAt,
+      });
+    }
 
     this.logger.log(
       JSON.stringify({
@@ -475,7 +495,7 @@ export class AuthService {
     const verifiedUser = await this.prisma.$transaction(async tx => {
       const user = await tx.user.findFirst({
         where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
-        select: { id: true, tokenVersion: true, role: true },
+        select: { id: true, tokenVersion: true, role: true, deletedAt: true, scheduledPurgeAt: true },
       });
       if (!user) {
         return null;
@@ -526,12 +546,95 @@ export class AuthService {
       this.logger.warn(JSON.stringify({ event: 'otp_rejected', elapsedMs: Date.now() - startedAt }));
       throw new BadRequestException(INVALID_OTP_MESSAGE);
     }
+    if (verifiedUser.deletedAt !== null) {
+      throw new ForbiddenException({
+        message: 'Account scheduled for deletion.',
+        code: 'ACCOUNT_PENDING_DELETION',
+        scheduledPurgeAt: verifiedUser.scheduledPurgeAt,
+      });
+    }
 
     this.logger.log(JSON.stringify({ event: 'otp_verified', userId: verifiedUser.id, elapsedMs: Date.now() - startedAt }));
     const accessToken = await this.generateAccessToken(
       verifiedUser.id,
       verifiedUser.tokenVersion,
       verifiedUser.role,
+    );
+    return { accessToken };
+  }
+
+  async reactivateAccount(dto: ReactivateAccountDto, clientIp: string) {
+    const startedAt = Date.now();
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    this.enforceRateLimit(this.otpVerifyBuckets, RESET_MAX_PER_WINDOW, normalizedEmail, clientIp, startedAt);
+
+    const reactivated = await this.prisma.$transaction(async tx => {
+      const user = await tx.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+        select: { id: true, tokenVersion: true, role: true, deletedAt: true, scheduledPurgeAt: true },
+      });
+      const now = new Date();
+      if (
+        !user ||
+        user.deletedAt === null ||
+        (user.scheduledPurgeAt !== null && user.scheduledPurgeAt.getTime() <= now.getTime())
+      ) {
+        return null;
+      }
+
+      const rows = await tx.$queryRaw<LockedResetRow[]>`
+        SELECT id, code_hash, attempts, expires_at, consumed_at
+        FROM email_otp_codes
+        WHERE user_id = ${user.id}::uuid
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE
+      `;
+      const active = rows[0];
+      if (!active || active.consumed_at !== null) {
+        return null;
+      }
+      if (active.expires_at.getTime() <= now.getTime() || active.attempts >= MAX_CODE_ATTEMPTS) {
+        await tx.emailOtpCode.update({
+          where: { id: active.id },
+          data: { consumedAt: now },
+        });
+        return null;
+      }
+
+      const candidateHash = hashResetCode(user.id, dto.code);
+      if (!digestsMatch(active.code_hash, candidateHash)) {
+        const nextAttempts = active.attempts + 1;
+        await tx.emailOtpCode.update({
+          where: { id: active.id },
+          data: {
+            attempts: nextAttempts,
+            ...(nextAttempts >= MAX_CODE_ATTEMPTS ? { consumedAt: now } : {}),
+          },
+        });
+        return null;
+      }
+
+      await tx.emailOtpCode.update({
+        where: { id: active.id },
+        data: { consumedAt: now },
+      });
+      return tx.user.update({
+        where: { id: user.id },
+        data: { deletedAt: null, scheduledPurgeAt: null },
+        select: { id: true, tokenVersion: true, role: true },
+      });
+    });
+
+    if (!reactivated) {
+      throw new BadRequestException('Could not reactivate account with that code.');
+    }
+
+    this.logger.log(JSON.stringify({ event: 'account_reactivated', userId: reactivated.id }));
+    const accessToken = await this.generateAccessToken(
+      reactivated.id,
+      reactivated.tokenVersion,
+      reactivated.role,
     );
     return { accessToken };
   }

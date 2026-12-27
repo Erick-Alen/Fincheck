@@ -7,7 +7,7 @@ export interface PasswordResetMessage {
   to: string;
   code: string;
   expiresInMinutes: number;
-  purpose?: 'reset' | 'login';
+  purpose?: 'reset' | 'login' | 'delete';
 }
 
 export abstract class PasswordResetMailer {
@@ -129,18 +129,25 @@ export class SmtpPasswordResetMailer extends PasswordResetMailer {
       await command(`MAIL FROM:<${fromAddr}>`, 2);
       await command(`RCPT TO:<${toAddr}>`, 2);
       await command('DATA', 3);
-      const isLoginOtp = message.purpose === 'login';
+      const subject =
+        message.purpose === 'login'
+          ? 'Subject: Fincheck sign-in code'
+          : message.purpose === 'delete'
+            ? 'Subject: Fincheck account deletion code'
+            : 'Subject: Fincheck password recovery code';
+      const line =
+        message.purpose === 'login'
+          ? `Your Fincheck sign-in code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
+          : message.purpose === 'delete'
+            ? `Your Fincheck account deletion confirmation code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
+            : `Your Fincheck verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
       const body = [
         `From: <${fromAddr}>`,
         `To: <${toAddr}>`,
-        isLoginOtp
-          ? 'Subject: Fincheck sign-in code'
-          : 'Subject: Fincheck password recovery code',
+        subject,
         'Content-Type: text/plain; charset=utf-8',
         '',
-        isLoginOtp
-          ? `Your Fincheck sign-in code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
-          : `Your Fincheck verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`,
+        line,
         '.',
       ].join('\r\n');
       await command(body, 2);

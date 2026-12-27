@@ -26,5 +26,6 @@ import { configuredPasswordResetMailer, PasswordResetMailer } from './password-r
       useFactory: () => configuredPasswordResetMailer(process.env),
     },
   ],
+  exports: [PasswordResetMailer],
 })
 export class AuthModule {}

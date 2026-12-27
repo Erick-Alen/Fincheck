@@ -6,6 +6,7 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { OAuthCallbackDto } from './dto/oauth-callback.dto';
 import { OtpRequestDto } from './dto/otp-request.dto';
 import { OtpVerifyDto } from './dto/otp-verify.dto';
+import { ReactivateAccountDto } from './dto/reactivate-account.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { SigninDto } from './dto/signin.dto';
 import { SignUpDto } from './dto/signup.dto';
@@ -70,5 +71,11 @@ export class AuthController {
   @HttpCode(200)
   verifyOtp(@Body() dto: OtpVerifyDto, @Req() req: Request) {
     return this.authService.verifyEmailOtp(dto, extractClientIp(req));
+  }
+
+  @Post('reactivate')
+  @HttpCode(200)
+  reactivate(@Body() dto: ReactivateAccountDto, @Req() req: Request) {
+    return this.authService.reactivateAccount(dto, extractClientIp(req));
   }
 }
