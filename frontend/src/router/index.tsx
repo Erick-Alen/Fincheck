@@ -8,6 +8,7 @@ const Login = lazy(() => import('../view/pages/Login'));
 const Register = lazy(() => import('../view/pages/Register'));
 const ForgotPassword = lazy(() => import('../view/pages/ForgotPassword'));
 const ResetPassword = lazy(() => import('../view/pages/ResetPassword'));
+const OAuthCallback = lazy(() => import('../view/pages/OAuthCallback'));
 const Dashboard = lazy(() => import('../view/pages/Dashboard'));
 const AuthLayout = lazy(() => import('../view/Layouts/AuthLayout'));
 
@@ -22,6 +23,7 @@ export const Router = () => {
               <Route path={routes.register} element={<Register />} />
               <Route path={routes.forgotPassword} element={<ForgotPassword />} />
               <Route path={routes.resetPassword} element={<ResetPassword />} />
+              <Route path={routes.oauthCallback} element={<OAuthCallback />} />
             </Route>
           </Route>
 

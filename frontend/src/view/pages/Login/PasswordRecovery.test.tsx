@@ -109,6 +109,9 @@ describe('Password recovery UI', () => {
     const requests: Array<{ url?: string; body: unknown }> = [];
     const { user } = mountAt('/login', {
       async handleAuth(config) {
+        if (config.url === '/auth/providers') {
+          return reply(config, { oauth: [], emailOtp: true });
+        }
         const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
         requests.push({ url: config.url, body });
         if (config.url === '/auth/forgot-password') {

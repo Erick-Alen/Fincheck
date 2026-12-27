@@ -1464,7 +1464,7 @@ describe('Dashboard', () => {
     const { adapter } = await renderApp({ signedIn: false });
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
-    expect(adapter).not.toHaveBeenCalled();
+    expect(adapter.mock.calls.every(([config]) => config.url === '/auth/providers')).toBe(true);
   });
 
   it('filters the displayed transactions to expenses and can return to all transactions', async () => {
