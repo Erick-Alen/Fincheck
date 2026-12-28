@@ -164,7 +164,15 @@ export class MicrosoftOAuthAdapter implements OAuthProviderAdapter {
       },
     );
     if (!tokenRes.ok) {
-      throw new Error(`Microsoft token exchange failed with ${tokenRes.status}`);
+      const errText = await tokenRes.text().catch(() => '');
+      let errCode = '';
+      try {
+        const parsed = JSON.parse(errText) as { error?: string; error_description?: string };
+        errCode = [parsed.error, parsed.error_description?.split('\n')[0]].filter(Boolean).join(': ');
+      } catch {
+        errCode = errText.slice(0, 160);
+      }
+      throw new Error(`Microsoft token exchange failed with ${tokenRes.status}${errCode ? ` (${errCode})` : ''}`);
     }
     const tokens = (await tokenRes.json()) as { access_token?: string; id_token?: string };
     const idClaims = tokens.id_token ? decodeJwtPayload(tokens.id_token) : {};

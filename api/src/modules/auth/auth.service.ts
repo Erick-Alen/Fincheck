@@ -393,7 +393,14 @@ export class AuthService {
         codeVerifier: statePayload.codeVerifier,
         redirectUri: dto.redirectUri,
       });
-    } catch {
+    } catch (err) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'oauth_exchange_failed',
+          provider,
+          reason: err instanceof Error ? err.message : 'unknown',
+        }),
+      );
       throw new ServiceUnavailableException(`Could not verify ${provider} sign-in.`);
     }
 
@@ -479,7 +486,14 @@ export class AuthService {
         codeVerifier: statePayload.codeVerifier,
         redirectUri: dto.redirectUri,
       });
-    } catch {
+    } catch (err) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'oauth_exchange_failed',
+          provider,
+          reason: err instanceof Error ? err.message : 'unknown',
+        }),
+      );
       throw new ServiceUnavailableException(`Could not verify ${provider} sign-in.`);
     }
 
