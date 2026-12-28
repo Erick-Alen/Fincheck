@@ -11,8 +11,11 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   timeout: 60_000,
+  reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: 'http://127.0.0.1:4173',
+    video: 'on',
+    screenshot: 'only-on-failure',
     trace: 'on-first-retry',
   },
   projects: [
