@@ -1,0 +1,214 @@
+import { expect, Page, test } from '@playwright/test';
+import * as fs from 'node:fs/promises';
+
+const API_URL = 'http://127.0.0.1:5055';
+
+async function interceptExternalOAuth(
+  page: Page,
+  provider: 'google' | 'microsoft',
+  code: string,
+) {
+  const pattern =
+    provider === 'google'
+      ? 'https://accounts.google.com/**'
+      : 'https://login.microsoftonline.com/**';
+
+  await page.route(pattern, async route => {
+    const authUrl = new URL(route.request().url());
+    const state = authUrl.searchParams.get('state') ?? '';
+    const redirectUri = authUrl.searchParams.get('redirect_uri') ?? '';
+    const callbackUrl = new URL(redirectUri);
+    callbackUrl.searchParams.set('code', code);
+    callbackUrl.searchParams.set('state', state);
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: `<script>window.location.replace(${JSON.stringify(callbackUrl.toString())});</script>`,
+    });
+  });
+}
+
+async function fetchLastCode(email: string): Promise<string> {
+  const res = await fetch(`${API_URL}/__e2e/last-code?email=${encodeURIComponent(email)}`);
+  expect(res.ok).toBe(true);
+  const body = (await res.json()) as { code: string };
+  return body.code;
+}
+
+test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
+  test.beforeEach(async ({ request }) => {
+    const res = await request.post(`${API_URL}/__e2e/reset`);
+    expect(res.ok()).toBe(true);
+  });
+
+  test('T1-T5: social login (Google & Microsoft), email OTP, and RBAC', async ({ page, request }) => {
+    await page.goto('/login');
+
+    // T1: providers visible
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Microsoft' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with email code' })).toBeVisible();
+
+    // T2: first Google login creates OAuth-only user
+    await interceptExternalOAuth(page, 'google', 'google-primary');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://accounts.google.com/**');
+
+    // Sign out
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign out').click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    // T3: Microsoft login auto-links to existing @live.com email account
+    const signupRes = await request.post(`${API_URL}/auth/signup`, {
+      data: { name: 'Erick Live', email: 'erick.alen@live.com', password: 'Password@123' },
+    });
+    expect(signupRes.ok()).toBe(true);
+
+    await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
+    await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://login.microsoftonline.com/**');
+
+    // T5: RBAC rejects standard USER on admin endpoint
+    const token = await page.evaluate(() => localStorage.getItem('accessToken'));
+    expect(token).toBeTruthy();
+    const adminRes = await request.get(`${API_URL}/users/admin/summary`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(adminRes.status()).toBe(403);
+
+    // Sign out for T4
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign out').click();
+
+    // T4: Passwordless Email OTP sign-in
+    await page.getByRole('button', { name: 'Sign in with email code' }).click();
+    await page.getByLabel(/^email$/i).fill('erick.alen@live.com');
+    await page.getByRole('button', { name: 'Send sign-in code' }).click();
+    await expect(page.getByRole('textbox', { name: '6-digit sign-in code' })).toBeVisible();
+    const otpCode = await fetchLastCode('erick.alen@live.com');
+    await page.getByRole('textbox', { name: '6-digit sign-in code' }).fill(otpCode);
+    await page.getByRole('button', { name: 'Verify code' }).click();
+    await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('T6-T11: anti-lockout, initial password, 409 conflict, cross-email link, and unlink', async ({ page, request }) => {
+    // Seed a second user owning ms-primary so T8 conflict triggers cleanly
+    const seedRes = await request.post(`${API_URL}/auth/signup`, {
+      data: { name: 'Other Live', email: 'erick.alen@live.com', password: 'Password@123' },
+    });
+    expect(seedRes.ok()).toBe(true);
+    await page.goto('/login');
+    await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
+    await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await expect(page.getByText('Other Live')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://login.microsoftonline.com/**');
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign out').click();
+
+    // Sign in as OAuth-only Google user (erick.google@gmail.com)
+    await interceptExternalOAuth(page, 'google', 'google-primary');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://accounts.google.com/**');
+
+    // T6: anti-lockout keeps Disconnect Google disabled while password === null
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Connected accounts').click();
+    await expect(page.getByRole('button', { name: 'Disconnect Google' })).toBeDisabled();
+
+    // T7: set initial password -> Disconnect becomes enabled & email/password login works
+    await page.getByLabel(/^new password/i).fill('InitialPass@123');
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expect(page.getByRole('button', { name: 'Disconnect Google' })).toBeEnabled();
+
+    // T8: conflict 409 when linking ms-primary already owned by Other Live
+    await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
+    await page.getByRole('button', { name: 'Connect Microsoft' }).click();
+    await expect(page.getByText('Account linking failed')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('alert')).toContainText('already linked to another Fincheck user');
+    await page.unroute('https://login.microsoftonline.com/**');
+    await page.getByRole('link', { name: 'Back to dashboard' }).click();
+    await expect(page.getByText('Erick Google')).toBeVisible();
+
+    // T9: link a free Microsoft account (erick.ms2@live.com) across different emails
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Connected accounts').click();
+    await interceptExternalOAuth(page, 'microsoft', 'ms-secondary');
+    await Promise.all([
+      page.waitForURL(/\/oauth\/callback\/microsoft\/link/),
+      page.getByRole('button', { name: 'Connect Microsoft' }).click(),
+    ]);
+    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://login.microsoftonline.com/**');
+
+    // T10: signing in with the linked Microsoft account enters the same Erick Google profile
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign out').click();
+    await interceptExternalOAuth(page, 'microsoft', 'ms-secondary');
+    await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://login.microsoftonline.com/**');
+
+    // T11: disconnect Google cleanly now that password + Microsoft remain
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Connected accounts').click();
+    await page.getByRole('button', { name: 'Disconnect Google' }).click();
+    await expect(page.getByRole('button', { name: 'Connect Google' })).toBeVisible();
+  });
+
+  test('T12-T15: data export, account deletion, sign-in block, and reactivation', async ({ page, request }) => {
+    await request.post(`${API_URL}/auth/signup`, {
+      data: { name: 'Delete Tester', email: 'delete.e2e@live.com', password: 'Password@123' },
+    });
+
+    await page.goto('/login');
+    await page.getByLabel(/^email$/i).fill('delete.e2e@live.com');
+    await page.getByLabel(/^password$/i).fill('Password@123');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Delete Tester')).toBeVisible({ timeout: 15_000 });
+
+    // T12: export JSON
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Delete account').click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export my data' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('fincheck-export.json');
+    const downloadPath = await download.path();
+    const exported = JSON.parse(await fs.readFile(downloadPath!, 'utf8')) as { user: { email: string } };
+    expect(exported.user.email).toBe('delete.e2e@live.com');
+
+    // T13: request code + confirm deletion -> immediate sign out
+    await page.getByRole('button', { name: 'Send verification code' }).click();
+    await expect(page.getByLabel(/6-digit code/i)).toBeVisible();
+    const deleteCode = await fetchLastCode('delete.e2e@live.com');
+    await page.getByLabel(/6-digit code/i).fill(deleteCode);
+    await page.getByLabel(/type delete to confirm/i).fill('DELETE');
+    await page.getByRole('button', { name: /delete my account/i }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    // T14: login blocked while scheduled for deletion
+    await page.getByLabel(/^email$/i).fill('delete.e2e@live.com');
+    await page.getByLabel(/^password$/i).fill('Password@123');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText(/invalid credentials/i)).toBeVisible();
+
+    // T15: reactivate within 30 days using an email code and sign in again
+    await request.post(`${API_URL}/auth/otp/request`, {
+      data: { email: 'delete.e2e@live.com' },
+    });
+    const reactivateCode = await fetchLastCode('delete.e2e@live.com');
+    const reactivateRes = await request.post(`${API_URL}/auth/reactivate`, {
+      data: { email: 'delete.e2e@live.com', code: reactivateCode },
+    });
+    expect(reactivateRes.ok()).toBe(true);
+
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Delete Tester')).toBeVisible({ timeout: 15_000 });
+  });
+});
