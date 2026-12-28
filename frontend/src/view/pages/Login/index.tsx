@@ -8,6 +8,7 @@ import type { OAuthProviderSlug } from '@/app/services/authService/providers';
 import { routes } from '@/router/routes';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
+import { ProviderIcon } from '../../components/ProviderIcon';
 import { useLoginController } from './useLoginController';
 
 function extractResetMessage(state: unknown): string | undefined {
@@ -235,9 +236,10 @@ const Login = () => {
                 isPending={startingProvider === provider}
                 disabled={Boolean(startingProvider && startingProvider !== provider)}
                 onClick={() => void handleOAuthStart(provider)}
-                className='w-full'
+                className='w-full gap-2.5'
               >
-                {PROVIDER_LABELS[provider]}
+                <ProviderIcon provider={provider} />
+                <span>{PROVIDER_LABELS[provider]}</span>
               </Button>
             ))}
           </div>
