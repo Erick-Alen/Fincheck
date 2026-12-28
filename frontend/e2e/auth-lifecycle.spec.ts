@@ -208,16 +208,26 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await page.getByRole('button', { name: /delete my account/i }).click();
     await expect(page).toHaveURL(/\/login$/);
 
-    // T14: signing in during 30-day grace period enters read-only mode with export & reactivate banner
+    // T14: signing in during 30-day grace period enters read-only mode with export banner
     await page.getByLabel(/^email$/i).fill('delete.e2e@live.com');
     await page.getByLabel(/^password$/i).fill('Password@123');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByText('Delete Tester')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/read-only mode/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Export my data' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reactivate account' })).toHaveCount(0);
     await pauseForReview(page);
 
-    // T15: reactivate directly from the read-only banner
-    await page.getByRole('button', { name: 'Reactivate account' }).click();
+    // T15: reactivate via email OTP code
+    await request.post(`${API_URL}/auth/otp/request`, {
+      data: { email: 'delete.e2e@live.com' },
+    });
+    const reactivateCode = await fetchLastCode('delete.e2e@live.com');
+    const reactivateRes = await request.post(`${API_URL}/auth/reactivate`, {
+      data: { email: 'delete.e2e@live.com', code: reactivateCode },
+    });
+    expect(reactivateRes.ok()).toBe(true);
+    await page.reload();
     await expect(page.getByText(/read-only mode/i)).toBeHidden({ timeout: 15_000 });
     await pauseForReview(page);
   });

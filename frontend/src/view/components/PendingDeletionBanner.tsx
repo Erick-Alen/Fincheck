@@ -1,22 +1,12 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { QUERY_KEYS } from '@/app/config/constants';
 import { useAuth } from '@/app/hooks/useAuth';
 import { usersService } from '@/app/services/usersService';
 import { Button } from './Button';
 
 export function PendingDeletionBanner() {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
-
   const exportMutation = useMutation({ mutationFn: usersService.exportData });
-  const reactivateMutation = useMutation({
-    mutationFn: usersService.reactivateSelf,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.USERS_ME });
-      toast.success('Account reactivated! Full access restored.');
-    },
-  });
 
   if (!user?.deletedAt) {
     return null;
@@ -49,7 +39,7 @@ export function PendingDeletionBanner() {
     >
       <div className='text-sm text-amber-950 dark:text-amber-200'>
         <strong className='font-semibold'>Read-only mode:</strong>{' '}
-        Your account is scheduled for permanent deletion on {purgeDate}. You can review your records, export data, or reactivate anytime before then.
+        Your account is scheduled for permanent deletion on {purgeDate}. You can review your records or export your data before then.
       </div>
       <div className='flex items-center gap-2 shrink-0'>
         <Button
@@ -60,14 +50,6 @@ export function PendingDeletionBanner() {
           onClick={() => void handleExport()}
         >
           Export my data
-        </Button>
-        <Button
-          type='button'
-          className='h-9 px-3 text-xs'
-          isPending={reactivateMutation.isPending}
-          onClick={() => void reactivateMutation.mutateAsync()}
-        >
-          Reactivate account
         </Button>
       </div>
     </div>
