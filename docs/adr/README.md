@@ -1,0 +1,7 @@
+# Architecture Decision Records
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [ADR-0001](0001-in-house-oauth-pkce-otp-rbac.md) | In-house OAuth 2.0 (PKCE), Email OTP, and RBAC | Accepted |
+| [ADR-0002](0002-account-deletion-grace-period-readonly-and-export.md) | Account deletion 30-day grace period, read-only access, and JSON export | Accepted |
+| [ADR-0003](0003-oauth-account-linking-and-anti-lockout.md) | Cross-email OAuth account linking, path-based callback, and anti-lockout guard | Accepted |

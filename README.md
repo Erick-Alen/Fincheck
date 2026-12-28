@@ -102,6 +102,24 @@ Use three complementary checks for this feature:
 
 Recorded browser runs cover their listed scenarios. They do not establish 100% correctness, accuracy across arbitrary phrasing, or support for every device and browser. See each report for screenshots, traces, model configuration, reproduction steps, and untested cases.
 
+## Identity, security, and account lifecycle
+
+Beyond expense tracking, Fincheck implements a complete, production-oriented authentication and account-lifecycle domain designed for user security, data portability, and multi-provider flexibility:
+
+- **Social OAuth 2.0 (PKCE `S256`), Passwordless Email OTP, and RBAC** ([ADR-0001](docs/adr/0001-in-house-oauth-pkce-otp-rbac.md), [spec](.specs/features/auth-social-otp-rbac/plan.md)):
+  - Extensible `OAuthProviderRegistry` supporting **Google** and **Microsoft** (tenant `common`, covering both Entra ID and personal accounts like `@live.com` / `@outlook.com`).
+  - Short-lived HMAC-signed `state` JWTs, SHA-256 `S256` PKCE challenges, verified-email enforcement, 6-digit hashed Email OTP codes with `FOR UPDATE` concurrency locking, and role-based guards (`USER` / `ADMIN`).
+- **Password recovery & session revocation**:
+  - Recovery codes (6-digit SHA-256 hashed, 5-attempt lockout, rate-limited), password-reuse blocking, and global session invalidation on password reset via `tokenVersion` + `passwordChangedAt`.
+- **Account deletion, 30-day read-only grace period, and JSON export** ([ADR-0002](docs/adr/0002-account-deletion-grace-period-readonly-and-export.md), [spec](.specs/features/account-deletion/plan.md)):
+  - Data portability endpoint (`GET /users/me/export`) downloading `fincheck-export.json` without sensitive hashes.
+  - Email-confirmed soft delete (`DELETE` + 6-digit code) revoking all prior sessions immediately (`401`) while allowing newly signed-in sessions within 30 days to inspect records and export data in **read-only mode** (`403 ACCOUNT_PENDING_DELETION` on writes), with email-verified reactivation (`POST /auth/reactivate`) and scheduled purge after 30 days.
+- **Cross-email OAuth linking, initial password, and anti-lockout** ([ADR-0003](docs/adr/0003-oauth-account-linking-and-anti-lockout.md), [spec](.specs/features/oauth-account-linking/plan.md)):
+  - Authenticated **Connected accounts** modal allowing users to link Google and Microsoft profiles even across different email addresses (`/oauth/callback/:provider/link`), rejecting cross-user collisions with `409 Conflict`.
+  - Transactional anti-lockout guard preventing disconnection of a user's sole login method until an 8+ character initial password (`POST /users/me/password`) or a second provider is configured.
+
+See [docs/adr/README.md](docs/adr/README.md) for all Architecture Decision Records and [AGENTS.md](AGENTS.md) for engineering invariants.
+
 ## Product backlog
 
 See the [action catalog](docs/action-catalog.md) for what Fincheck supports today and which actions the chat can handle. The [Fincheck backlog](docs/backlog.md) tracks account type customization and expense chat input improvements.
@@ -127,6 +145,16 @@ npm --prefix frontend run test:watch
 
 Vitest and React Testing Library exercise the actual router, dashboard, and HTTP client in jsdom. Tests simulate API responses at the HTTP boundary, so they run without NestJS, PostgreSQL, or a model. The suite covers expense chat, protected routes, transaction filtering, manual deletion, and amount conversion. The API has its own Vitest configuration and runs against PostgreSQL.
 
+## End-to-end Playwright suite and CI gates
+
+A Playwright Chromium suite ([auth-lifecycle.spec.ts](frontend/e2e/auth-lifecycle.spec.ts)) exercises the full auth, OAuth linking, and account deletion lifecycle (`T1–T15`) against the real NestJS API, PostgreSQL, and Vite frontend, recording `.webm` videos (`slowMo: 450` by default for PR review).
+
+```bash
+npm --prefix frontend run test:e2e
+```
+
+Pull requests targeting `main` run three validation gates in [pr-gates.yml](.github/workflows/pr-gates.yml): API (`tsc` + Vitest + `nest build`), Frontend (Vitest + `tsc && vite build`), and Playwright E2E with video/HTML report artifacts.
+
 ## Prerequisites
 
 - Node.js 24 and npm (the demo used Node.js 24.11.0).
@@ -138,16 +166,22 @@ Vitest and React Testing Library exercise the actual router, dashboard, and HTTP
 | --- | --- | --- |
 | `api/.env` | `DATABASE_URL` | PostgreSQL connection URL for Prisma. |
 | `api/.env` | `JWT_SECRET` | Local signing secret. Replace the example placeholder with a generated value. |
+| `api/.env` | `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET` | Optional Google OAuth 2.0 Web client credentials. |
+| `api/.env` | `OAUTH_MICROSOFT_CLIENT_ID`, `OAUTH_MICROSOFT_CLIENT_SECRET`, `OAUTH_MICROSOFT_TENANT` | Optional Microsoft Entra ID credentials (use `common` for personal + org accounts). |
 | `frontend/.env` | `VITE_API_URL` | API base URL, `http://localhost:5000` for this setup. |
 
 ## Run locally
 
-From the repository root, start PostgreSQL. The credentials here are for a disposable local database.
+From the repository root, start PostgreSQL with a persistent Docker volume (`fincheck_pgdata`):
 
 ```bash
-docker run -d --name fincheck-db -p 127.0.0.1:5432:5432 \
-  -e POSTGRES_USER=fincheck -e POSTGRES_PASSWORD=fincheck \
-  -e POSTGRES_DB=fincheck postgres:16
+docker compose up -d
+```
+
+Optionally seed realistic checking, cash, and investment accounts/transactions idempotently for any active user:
+
+```bash
+npm --prefix api run seed:demo -- <user-email>
 ```
 
 In the API terminal, copy the example and replace the signing secret in the copy. If you use another database, update `DATABASE_URL` to match.
