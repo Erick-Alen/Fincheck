@@ -1,4 +1,5 @@
 import { Logo } from '@/view/components/Logo';
+import { PendingDeletionBanner } from '@/view/components/PendingDeletionBanner';
 import { ThemeToggle } from '@/view/components/ThemeToggle';
 import { UserMenu } from '@/view/components/UserMenu';
 import { Accounts } from './components/Accounts';
@@ -25,6 +26,8 @@ const Dashboard = () => {
                 <UserMenu />
               </div>
             </header>
+
+            <PendingDeletionBanner />
 
             <main className='flex-1 flex flex-col md:flex-row gap-4 max-h-full'>
               <div className='w-full md:w-1/2'>

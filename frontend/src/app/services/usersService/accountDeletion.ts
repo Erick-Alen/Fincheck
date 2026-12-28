@@ -17,3 +17,8 @@ export async function confirmDeletion(body: { code: string; confirmation: string
   );
   return data;
 }
+
+export async function reactivateSelf() {
+  const { data } = await httpClient.post<{ message: string }>('/users/me/reactivate');
+  return data;
+}
