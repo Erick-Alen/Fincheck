@@ -40,7 +40,8 @@ jobs:
       - name: Install API dependencies
         run: npm --prefix api ci
       - name: Push Prisma schema
-        run: npx --prefix api prisma generate && npx --prefix api prisma db push --force-reset
+        working-directory: api
+        run: npx prisma generate && npx prisma db push --force-reset
       - name: Run API typecheck and integration tests
         run: npm --prefix api test
       - name: Build API
@@ -93,7 +94,8 @@ jobs:
       - name: Install API & Frontend dependencies
         run: npm --prefix api ci && npm --prefix frontend ci
       - name: Push Prisma schema
-        run: npx --prefix api prisma generate && npx --prefix api prisma db push --force-reset
+        working-directory: api
+        run: npx prisma generate && npx prisma db push --force-reset
       - name: Install Playwright Chromium
         run: npx --prefix frontend playwright install chromium --with-deps
       - name: Run Playwright E2E suite (recording video)
