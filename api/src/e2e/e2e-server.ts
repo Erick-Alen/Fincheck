@@ -1,0 +1,126 @@
+import 'dotenv/config';
+import { ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type { Request, Response } from 'express';
+import { AppModule } from 'src/app.module';
+import {
+  GoogleOAuthAdapter,
+  MicrosoftOAuthAdapter,
+  OAuthProfile,
+  OAuthProviderRegistry,
+} from 'src/modules/auth/oauth.providers';
+import { PasswordResetMailer, PasswordResetMessage } from 'src/modules/auth/password-reset.mailer';
+import { ExpenseIntentExtractor } from 'src/modules/transaction-chat/expense-intent';
+import { PrismaService } from 'src/shared/database/prisma.service';
+
+const E2E_OAUTH_PROFILES: Record<string, OAuthProfile> = {
+  'google-primary': {
+    providerAccountId: 'e2e-google-1',
+    email: 'erick.google@gmail.com',
+    emailVerified: true,
+    name: 'Erick Google',
+  },
+  'google-secondary': {
+    providerAccountId: 'e2e-google-2',
+    email: 'alen.erick98@gmail.com',
+    emailVerified: true,
+    name: 'Erick Alen',
+  },
+  'ms-primary': {
+    providerAccountId: 'e2e-ms-1',
+    email: 'erick.alen@live.com',
+    emailVerified: true,
+    name: 'Erick Live',
+  },
+  'ms-secondary': {
+    providerAccountId: 'e2e-ms-2',
+    email: 'erick.ms2@live.com',
+    emailVerified: true,
+    name: 'Erick MS2',
+  },
+  'google-unverified': {
+    providerAccountId: 'e2e-google-unverified',
+    email: 'unverified@gmail.com',
+    emailVerified: false,
+    name: 'Unverified',
+  },
+};
+
+async function bootstrap() {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'fincheck-e2e-secret';
+  process.env.OAUTH_GOOGLE_CLIENT_ID = 'e2e-google-client-id';
+  process.env.OAUTH_GOOGLE_CLIENT_SECRET = 'e2e-google-client-secret';
+  process.env.OAUTH_MICROSOFT_CLIENT_ID = 'e2e-ms-client-id';
+  process.env.OAUTH_MICROSOFT_CLIENT_SECRET = 'e2e-ms-client-secret';
+  process.env.OAUTH_MICROSOFT_TENANT = 'common';
+
+  const sentMessages: PasswordResetMessage[] = [];
+  const googleAdapter = new GoogleOAuthAdapter(process.env);
+  googleAdapter.exchangeCode = async ({ code }) => {
+    const profile = E2E_OAUTH_PROFILES[code];
+    if (!profile) {
+      throw new Error(`Unknown E2E Google code: ${code}`);
+    }
+    return profile;
+  };
+
+  const microsoftAdapter = new MicrosoftOAuthAdapter(process.env);
+  microsoftAdapter.exchangeCode = async ({ code }) => {
+    const profile = E2E_OAUTH_PROFILES[code];
+    if (!profile) {
+      throw new Error(`Unknown E2E Microsoft code: ${code}`);
+    }
+    return profile;
+  };
+
+  const mod = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(ExpenseIntentExtractor)
+    .useValue({ async extract() { throw new Error('Disabled in E2E'); } })
+    .overrideProvider(PasswordResetMailer)
+    .useValue({
+      async sendResetCode(message: PasswordResetMessage) {
+        sentMessages.push(message);
+      },
+    })
+    .overrideProvider(OAuthProviderRegistry)
+    .useValue(new OAuthProviderRegistry([googleAdapter, microsoftAdapter]))
+    .compile();
+
+  const app = mod.createNestApplication();
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.enableCors({ origin: '*' });
+
+  const prisma = app.get(PrismaService);
+  const expressApp = app.getHttpAdapter().getInstance();
+
+  expressApp.post('/__e2e/reset', async (_req: Request, res: Response) => {
+    sentMessages.length = 0;
+    await prisma.oAuthAccount.deleteMany();
+    await prisma.emailOtpCode.deleteMany();
+    await prisma.passwordResetCode.deleteMany();
+    await prisma.accountDeletionCode.deleteMany();
+    await prisma.transaction.deleteMany();
+    await prisma.category.deleteMany();
+    await prisma.bankAccount.deleteMany();
+    await prisma.user.deleteMany();
+    res.json({ ok: true });
+  });
+
+  expressApp.get('/__e2e/last-code', (req: Request, res: Response) => {
+    const email = String(req.query.email ?? '').trim().toLowerCase();
+    const match = [...sentMessages]
+      .reverse()
+      .find(msg => msg.to.trim().toLowerCase() === email);
+    if (!match) {
+      res.status(404).json({ message: 'No code sent for email' });
+      return;
+    }
+    res.json(match);
+  });
+
+  const port = Number(process.env.E2E_API_PORT || 5055);
+  await app.listen(port, '127.0.0.1');
+  console.log(`Fincheck E2E API listening on http://127.0.0.1:${port}`);
+}
+
+void bootstrap();
