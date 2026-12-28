@@ -16,6 +16,7 @@
 - **API build:** `npm --prefix api run build`
 - **Frontend unit/component tests:** `npm --prefix frontend test`
 - **Frontend build:** `npm --prefix frontend run build`
-- **Playwright E2E (with video recording):** `npm --prefix frontend run test:e2e`
+- **Playwright E2E (fast):** `npm --prefix frontend run test:e2e`
+- **Playwright E2E (slow-motion video recording for PR demos):** `npm --prefix frontend run test:e2e:record`
 - **Idempotent demo seed:** `npm --prefix api run seed:demo -- <user-email>`
 - **Local PostgreSQL via Docker:** `docker compose up -d && (cd api && npx prisma db push)`

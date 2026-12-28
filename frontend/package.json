@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest watch",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:record": "PLAYWRIGHT_VIDEO=on PLAYWRIGHT_SLOW_MO=450 playwright test"
   },
   "dependencies": {
     "@headlessui/react": "^1.7.18",

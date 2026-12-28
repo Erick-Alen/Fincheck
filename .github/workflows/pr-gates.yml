@@ -100,23 +100,19 @@ jobs:
         run: npx prisma generate && npx prisma db push --force-reset
       - name: Install Playwright Chromium
         run: npx --prefix frontend playwright install chromium --with-deps
-      - name: Run Playwright E2E suite (recording video)
+      - name: Run Playwright E2E suite
+        env:
+          PLAYWRIGHT_SLOW_MO: '0'
+          PLAYWRIGHT_VIDEO: retain-on-failure
         run: npm --prefix frontend run test:e2e
-      - name: Upload Playwright E2E Videos (.webm)
-        if: always()
+      - name: Upload Playwright failure videos (.webm)
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-e2e-videos
+          name: playwright-e2e-failure-videos
           path: frontend/test-results/**/*.webm
-          retention-days: 14
-      - name: Upload Playwright HTML Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-e2e-report
-          path: frontend/playwright-report/
-          retention-days: 14
-      - name: Comment PR with Gate Summary & Video Artifacts
+          retention-days: 7
+      - name: Comment PR with Gate Summary
         if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@v7
         with:
@@ -126,11 +122,11 @@ jobs:
             const body = [
               `## PR Validation Gates: ${status}`,
               '',
-              '| Gate | Scope | Artifact |',
+              '| Gate | Scope | Run |',
               '| --- | --- | --- |',
               '| Gate 1 (`api-gate`) | Prisma schema + `tsc` + Vitest API + `nest build` | — |',
               '| Gate 2 (`frontend-gate`) | Vitest Frontend + `tsc && vite build` | — |',
-              `| Gate 3 (\`e2e-playwright-gate\`) | Playwright Chromium E2E (\`T1–T15\`) | [Download videos & HTML report](${runUrl}) |`,
+              `| Gate 3 (\`e2e-playwright-gate\`) | Fast Playwright Chromium E2E (\`T1–T15\`, video on failure only) | [View workflow run](${runUrl}) |`,
             ].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,

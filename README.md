@@ -147,13 +147,14 @@ Vitest and React Testing Library exercise the actual router, dashboard, and HTTP
 
 ## End-to-end Playwright suite and CI gates
 
-A Playwright Chromium suite ([auth-lifecycle.spec.ts](frontend/e2e/auth-lifecycle.spec.ts)) exercises the full auth, OAuth linking, and account deletion lifecycle (`T1–T15`) against the real NestJS API, PostgreSQL, and Vite frontend, recording `.webm` videos (`slowMo: 450` by default for PR review).
+A Playwright Chromium suite ([auth-lifecycle.spec.ts](frontend/e2e/auth-lifecycle.spec.ts)) exercises the full auth, OAuth linking, and account deletion lifecycle (`T1–T15`) against the real NestJS API, PostgreSQL, and Vite frontend:
 
 ```bash
-npm --prefix frontend run test:e2e
+npm --prefix frontend run test:e2e          # Fast CI/local run (video only on failure)
+npm --prefix frontend run test:e2e:record   # Slow-motion (~450ms) video recording for PR demos
 ```
 
-Pull requests targeting `main` run three validation gates in [pr-gates.yml](.github/workflows/pr-gates.yml): API (`tsc` + Vitest + `nest build`), Frontend (Vitest + `tsc && vite build`), and Playwright E2E with video/HTML report artifacts.
+Pull requests targeting `main` run three validation gates in [pr-gates.yml](.github/workflows/pr-gates.yml): API (`tsc` + Vitest + `nest build`), Frontend (Vitest + `tsc && vite build`), and fast Playwright E2E (recording `.webm` artifacts only on failure to keep CI runs fast and lean).
 
 ## Prerequisites
 
