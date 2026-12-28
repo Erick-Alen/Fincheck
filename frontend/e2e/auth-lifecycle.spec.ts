@@ -2,6 +2,13 @@ import { expect, Page, test } from '@playwright/test';
 import * as fs from 'node:fs/promises';
 
 const API_URL = 'http://127.0.0.1:5055';
+const REVIEW_PAUSE_MS = process.env.PLAYWRIGHT_SLOW_MO === '0' ? 0 : 700;
+
+async function pauseForReview(page: Page, ms = REVIEW_PAUSE_MS) {
+  if (ms > 0) {
+    await page.waitForTimeout(ms);
+  }
+}
 
 async function interceptExternalOAuth(
   page: Page,
@@ -53,6 +60,7 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await interceptExternalOAuth(page, 'google', 'google-primary');
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await pauseForReview(page);
     await page.unroute('https://accounts.google.com/**');
 
     // Sign out
@@ -69,6 +77,7 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
     await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
     await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+    await pauseForReview(page);
     await page.unroute('https://login.microsoftonline.com/**');
 
     // T5: RBAC rejects standard USER on admin endpoint
@@ -92,6 +101,7 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await page.getByRole('textbox', { name: '6-digit sign-in code' }).fill(otpCode);
     await page.getByRole('button', { name: 'Verify code' }).click();
     await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+    await pauseForReview(page);
   });
 
   test('T6-T11: anti-lockout, initial password, 409 conflict, cross-email link, and unlink', async ({ page, request }) => {
@@ -112,23 +122,27 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await interceptExternalOAuth(page, 'google', 'google-primary');
     await page.getByRole('button', { name: 'Continue with Google' }).click();
     await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await pauseForReview(page);
     await page.unroute('https://accounts.google.com/**');
 
     // T6: anti-lockout keeps Disconnect Google disabled while password === null
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByText('Connected accounts').click();
     await expect(page.getByRole('button', { name: 'Disconnect Google' })).toBeDisabled();
+    await pauseForReview(page);
 
     // T7: set initial password -> Disconnect becomes enabled & email/password login works
     await page.getByLabel(/^new password/i).fill('InitialPass@123');
     await page.getByRole('button', { name: 'Set password' }).click();
     await expect(page.getByRole('button', { name: 'Disconnect Google' })).toBeEnabled();
+    await pauseForReview(page);
 
     // T8: conflict 409 when linking ms-primary already owned by Other Live
     await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
     await page.getByRole('button', { name: 'Connect Microsoft' }).click();
     await expect(page.getByText('Account linking failed')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('alert')).toContainText('already linked to another Fincheck user');
+    await pauseForReview(page);
     await page.unroute('https://login.microsoftonline.com/**');
     await page.getByRole('link', { name: 'Back to dashboard' }).click();
     await expect(page.getByText('Erick Google')).toBeVisible();
@@ -157,8 +171,10 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     // T11: disconnect Google cleanly now that password + Microsoft remain
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByText('Connected accounts').click();
+    await pauseForReview(page);
     await page.getByRole('button', { name: 'Disconnect Google' }).click();
     await expect(page.getByRole('button', { name: 'Connect Google' })).toBeVisible();
+    await pauseForReview(page);
   });
 
   test('T12-T15: data export, account deletion, sign-in block, and reactivation', async ({ page, request }) => {
@@ -197,6 +213,7 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await page.getByLabel(/^password$/i).fill('Password@123');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByText(/invalid credentials/i)).toBeVisible();
+    await pauseForReview(page);
 
     // T15: reactivate within 30 days using an email code and sign in again
     await request.post(`${API_URL}/auth/otp/request`, {
@@ -210,5 +227,6 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
 
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByText('Delete Tester')).toBeVisible({ timeout: 15_000 });
+    await pauseForReview(page);
   });
 });
