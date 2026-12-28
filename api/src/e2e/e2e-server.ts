@@ -1,8 +1,8 @@
 import 'dotenv/config';
-import { ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Request, Response } from 'express';
 import { AppModule } from 'src/app.module';
+import { configureApp } from 'src/app.setup';
 import {
   GoogleOAuthAdapter,
   MicrosoftOAuthAdapter,
@@ -87,8 +87,13 @@ async function bootstrap() {
     .compile();
 
   const app = mod.createNestApplication();
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableCors({ origin: '*' });
+  const e2eEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ALLOWED_ORIGINS:
+      process.env.ALLOWED_ORIGINS ||
+      'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173',
+  };
+  configureApp(app, e2eEnv);
 
   const prisma = app.get(PrismaService);
   const expressApp = app.getHttpAdapter().getInstance();

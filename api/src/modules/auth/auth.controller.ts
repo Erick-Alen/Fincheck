@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
 import { SetPublic } from 'src/shared/decorators/SetPublic';
@@ -23,6 +24,7 @@ function extractClientIp(req: Request): string {
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('signin')
   @HttpCode(200)
   signin(@Body() signinDto: SigninDto) {

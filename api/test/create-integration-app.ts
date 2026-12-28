@@ -1,5 +1,6 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { configureApp } from 'src/app.setup';
 import { ExpenseIntentExtractor } from 'src/modules/transaction-chat/expense-intent';
 import { SpeechTranscriber } from 'src/modules/transaction-chat/speech-transcriber';
 import { PrismaService } from 'src/shared/database/prisma.service';
@@ -48,7 +49,7 @@ export async function createIntegrationApp(
     const module = await builder.compile();
     app = module.createNestApplication();
     prisma = app.get(PrismaService);
-    app.useGlobalPipes(new ValidationPipe());
+    configureApp(app, process.env);
     await app.init();
     return { app, prisma, close };
   } catch (error) {
