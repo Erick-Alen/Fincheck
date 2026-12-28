@@ -7,6 +7,7 @@ import { usersService } from '@/app/services/usersService';
 import { Button } from './Button';
 import { Input } from './Input';
 import { Modal } from './Modal';
+import { ProviderIcon } from './ProviderIcon';
 
 type ConnectedAccountsModalProps = {
   open: boolean;
@@ -146,11 +147,14 @@ export function ConnectedAccountsModal({ open, onClose }: ConnectedAccountsModal
                     key={provider}
                     className='flex items-center justify-between gap-3 rounded-xl border border-gray-200 dark:border-gray-700 px-4 py-3'
                   >
-                    <div>
-                      <p className='text-sm font-medium text-gray-900 dark:text-gray-100'>{label}</p>
-                      <p className='text-xs text-gray-600 dark:text-gray-400'>
-                        {isLinked ? 'Connected' : isEnabled ? 'Not connected' : 'Not configured'}
-                      </p>
+                    <div className='flex items-center gap-3'>
+                      <ProviderIcon provider={provider} />
+                      <div>
+                        <p className='text-sm font-medium text-gray-900 dark:text-gray-100'>{label}</p>
+                        <p className='text-xs text-gray-600 dark:text-gray-400'>
+                          {isLinked ? 'Connected' : isEnabled ? 'Not connected' : 'Not configured'}
+                        </p>
+                      </div>
                     </div>
                     {isLinked ? (
                       <Button

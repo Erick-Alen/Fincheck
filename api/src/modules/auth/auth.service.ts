@@ -88,6 +88,16 @@ export class AuthService {
     private readonly oauthProviders: OAuthProviderRegistry,
   ) {}
 
+  private assertNotPurged(deletedAt: Date | null, scheduledPurgeAt: Date | null) {
+    if (deletedAt !== null && (!scheduledPurgeAt || scheduledPurgeAt.getTime() <= Date.now())) {
+      throw new ForbiddenException({
+        message: 'Account deletion grace period has expired.',
+        code: 'ACCOUNT_PENDING_DELETION',
+        scheduledPurgeAt,
+      });
+    }
+  }
+
   async signin(signInDto: SigninDto) {
     const { email, password } = signInDto;
     const user = await this.usersRepo.findUnique({
@@ -100,13 +110,7 @@ export class AuthService {
     if (!matchPassword) {
       throw new UnauthorizedException('Invalid Credentials');
     }
-    if (user.deletedAt !== null) {
-      throw new ForbiddenException({
-        message: 'Account scheduled for deletion.',
-        code: 'ACCOUNT_PENDING_DELETION',
-        scheduledPurgeAt: user.scheduledPurgeAt,
-      });
-    }
+    this.assertNotPurged(user.deletedAt, user.scheduledPurgeAt);
     const accessToken = await this.generateAccessToken(user.id, user.tokenVersion, user.role);
     return { accessToken };
   }
@@ -393,7 +397,14 @@ export class AuthService {
         codeVerifier: statePayload.codeVerifier,
         redirectUri: dto.redirectUri,
       });
-    } catch {
+    } catch (err) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'oauth_exchange_failed',
+          provider,
+          reason: err instanceof Error ? err.message : 'unknown',
+        }),
+      );
       throw new ServiceUnavailableException(`Could not verify ${provider} sign-in.`);
     }
 
@@ -479,7 +490,14 @@ export class AuthService {
         codeVerifier: statePayload.codeVerifier,
         redirectUri: dto.redirectUri,
       });
-    } catch {
+    } catch (err) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'oauth_exchange_failed',
+          provider,
+          reason: err instanceof Error ? err.message : 'unknown',
+        }),
+      );
       throw new ServiceUnavailableException(`Could not verify ${provider} sign-in.`);
     }
 
@@ -540,13 +558,7 @@ export class AuthService {
       };
     });
 
-    if (result.user.deletedAt !== null) {
-      throw new ForbiddenException({
-        message: 'Account scheduled for deletion.',
-        code: 'ACCOUNT_PENDING_DELETION',
-        scheduledPurgeAt: result.user.scheduledPurgeAt,
-      });
-    }
+    this.assertNotPurged(result.user.deletedAt, result.user.scheduledPurgeAt);
 
     this.logger.log(
       JSON.stringify({
@@ -678,13 +690,7 @@ export class AuthService {
       this.logger.warn(JSON.stringify({ event: 'otp_rejected', elapsedMs: Date.now() - startedAt }));
       throw new BadRequestException(INVALID_OTP_MESSAGE);
     }
-    if (verifiedUser.deletedAt !== null) {
-      throw new ForbiddenException({
-        message: 'Account scheduled for deletion.',
-        code: 'ACCOUNT_PENDING_DELETION',
-        scheduledPurgeAt: verifiedUser.scheduledPurgeAt,
-      });
-    }
+    this.assertNotPurged(verifiedUser.deletedAt, verifiedUser.scheduledPurgeAt);
 
     this.logger.log(JSON.stringify({ event: 'otp_verified', userId: verifiedUser.id, elapsedMs: Date.now() - startedAt }));
     const accessToken = await this.generateAccessToken(

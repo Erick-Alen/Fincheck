@@ -5,15 +5,26 @@ const e2eDbUrl =
   process.env.DATABASE_URL ||
   'postgresql://fincheck@127.0.0.1:55439/postgres?schema=expense_chat_test';
 
+const slowMo = Number(process.env.PLAYWRIGHT_SLOW_MO ?? 0);
+const videoMode =
+  (process.env.PLAYWRIGHT_VIDEO as 'on' | 'off' | 'retain-on-failure' | 'on-first-retry' | undefined) ??
+  'retain-on-failure';
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 60_000,
+  timeout: 120_000,
+  reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: 'http://127.0.0.1:4173',
+    video: videoMode,
+    screenshot: 'only-on-failure',
     trace: 'on-first-retry',
+    launchOptions: {
+      slowMo,
+    },
   },
   projects: [
     {

@@ -39,6 +39,12 @@ export class UsersController {
     return this.usersService.confirmAccountDeletion(userId, dto);
   }
 
+  @Post('/me/reactivate')
+  @HttpCode(200)
+  reactivateSelf(@ActiveUserId() userId: string) {
+    return this.usersService.reactivateSelf(userId);
+  }
+
   @Get('/me/connections')
   getConnections(@ActiveUserId() userId: string) {
     return this.usersService.getConnections(userId);

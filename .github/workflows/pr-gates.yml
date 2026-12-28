@@ -1,0 +1,136 @@
+name: PR Validation Gates
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  api-gate:
+    name: Gate 1 - API Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fincheck
+          POSTGRES_PASSWORD: fincheck
+          POSTGRES_DB: fincheck
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U fincheck -d fincheck"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
+      TEST_DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
+      JWT_SECRET: fincheck-ci-jwt-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Install API dependencies
+        run: npm --prefix api ci
+      - name: Push Prisma schema
+        working-directory: api
+        run: npx prisma generate && npx prisma db push --force-reset
+      - name: Install GStreamer tools for audio test fixtures
+        run: sudo apt-get update && sudo apt-get install -y gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+      - name: Run API typecheck and integration tests
+        run: npm --prefix api test
+      - name: Build API
+        run: npm --prefix api run build
+
+  frontend-gate:
+    name: Gate 2 - Frontend Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Frontend dependencies
+        run: npm --prefix frontend ci
+      - name: Run Frontend unit & component tests
+        run: npm --prefix frontend test
+      - name: Typecheck & build Frontend
+        run: npm --prefix frontend run build
+
+  e2e-playwright-gate:
+    name: Gate 3 - Playwright E2E & Video Recording
+    needs: [api-gate, frontend-gate]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fincheck
+          POSTGRES_PASSWORD: fincheck
+          POSTGRES_DB: fincheck
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U fincheck -d fincheck"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
+      TEST_DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
+      JWT_SECRET: fincheck-ci-jwt-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install API & Frontend dependencies
+        run: npm --prefix api ci && npm --prefix frontend ci
+      - name: Push Prisma schema
+        working-directory: api
+        run: npx prisma generate && npx prisma db push --force-reset
+      - name: Install Playwright Chromium
+        run: npx --prefix frontend playwright install chromium --with-deps
+      - name: Run Playwright E2E suite
+        env:
+          PLAYWRIGHT_SLOW_MO: '0'
+          PLAYWRIGHT_VIDEO: retain-on-failure
+        run: npm --prefix frontend run test:e2e
+      - name: Upload Playwright failure videos (.webm)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-failure-videos
+          path: frontend/test-results/**/*.webm
+          retention-days: 7
+      - name: Comment PR with Gate Summary
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const status = '${{ job.status }}' === 'success' ? 'PASS' : 'FAIL';
+            const body = [
+              `## PR Validation Gates: ${status}`,
+              '',
+              '| Gate | Scope | Run |',
+              '| --- | --- | --- |',
+              '| Gate 1 (`api-gate`) | Prisma schema + `tsc` + Vitest API + `nest build` | — |',
+              '| Gate 2 (`frontend-gate`) | Vitest Frontend + `tsc && vite build` | — |',
+              `| Gate 3 (\`e2e-playwright-gate\`) | Fast Playwright Chromium E2E (\`T1–T15\`, video on failure only) | [View workflow run](${runUrl}) |`,
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });

@@ -1,11 +1,13 @@
 import { useMutation } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'react-hot-toast';
 import { useAuth } from '@/app/hooks/useAuth';
 import { usersService } from '@/app/services/usersService';
 import { Button } from './Button';
 import { Input } from './Input';
 import { Modal } from './Modal';
+import { Spinner } from './Spinner';
 
 type DeleteAccountModalProps = {
   open: boolean;
@@ -32,6 +34,16 @@ export function DeleteAccountModal({ open, onClose }: DeleteAccountModalProps) {
   const [confirmation, setConfirmation] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [scheduledOut, setScheduledOut] = useState(false);
+  const signOutTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (signOutTimerRef.current !== null) {
+        window.clearTimeout(signOutTimerRef.current);
+      }
+    };
+  }, []);
 
   const exportMutation = useMutation({ mutationFn: usersService.exportData });
   const requestMutation = useMutation({ mutationFn: usersService.requestDeletion });
@@ -71,12 +83,17 @@ export function DeleteAccountModal({ open, onClose }: DeleteAccountModalProps) {
     event.preventDefault();
     setErrorMessage(null);
     try {
-      await confirmMutation.mutateAsync({
+      const response = await confirmMutation.mutateAsync({
         code: code.trim(),
         confirmation: confirmation.trim(),
       });
-      onClose();
-      signOut();
+      setScheduledOut(true);
+      setStatusMessage(`${response.message} Signing out…`);
+      toast.success('Account scheduled for deletion (30-day grace period).');
+      signOutTimerRef.current = window.setTimeout(() => {
+        onClose();
+        signOut();
+      }, 1500);
     } catch (error) {
       setErrorMessage(extractApiError(error, 'Could not delete account.'));
     }
@@ -92,9 +109,10 @@ export function DeleteAccountModal({ open, onClose }: DeleteAccountModalProps) {
         {statusMessage && (
           <div
             role='status'
-            className='rounded-lg border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/60 px-3 py-2 text-xs text-teal-900 dark:text-teal-200'
+            className='flex items-center gap-2 rounded-lg border border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/60 px-3 py-2 text-xs text-teal-900 dark:text-teal-200'
           >
-            {statusMessage}
+            {scheduledOut && <Spinner className='w-4 h-4 shrink-0' />}
+            <span>{statusMessage}</span>
           </div>
         )}
 
