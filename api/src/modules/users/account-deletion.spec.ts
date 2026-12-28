@@ -293,11 +293,29 @@ describe('Account deletion and data export', () => {
       .send({ code: sentMessages[0].code, confirmation: 'DELETE' })
       .expect(200);
 
-    const blockedRes = await request(app.getHttpServer())
+    const readOnlySigninRes = await request(app.getHttpServer())
       .post('/auth/signin')
       .send({ email, password })
+      .expect(200);
+    const readOnlyToken = readOnlySigninRes.body.accessToken as string;
+
+    const mePending = await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${readOnlyToken}`)
+      .expect(200);
+    expect(mePending.body.deletedAt).toBeTruthy();
+
+    await request(app.getHttpServer())
+      .get('/users/me/export')
+      .set('Authorization', `Bearer ${readOnlyToken}`)
+      .expect(200);
+
+    const writeBlockedRes = await request(app.getHttpServer())
+      .post('/bank-accounts')
+      .set('Authorization', `Bearer ${readOnlyToken}`)
+      .send({ name: 'Blocked', initialBalance: 0, color: '#000', type: 'CHECKING' })
       .expect(403);
-    expect(blockedRes.body.code).toBe('ACCOUNT_PENDING_DELETION');
+    expect(writeBlockedRes.body.code).toBe('ACCOUNT_PENDING_DELETION');
 
     await request(app.getHttpServer())
       .post('/auth/otp/request')

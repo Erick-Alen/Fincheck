@@ -2,6 +2,7 @@ import { JwtService } from '@nestjs/jwt';
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -48,9 +49,16 @@ export class AuthGuard implements CanActivate {
       });
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, tokenVersion: true, passwordChangedAt: true, role: true, deletedAt: true },
+        select: {
+          id: true,
+          tokenVersion: true,
+          passwordChangedAt: true,
+          role: true,
+          deletedAt: true,
+          scheduledPurgeAt: true,
+        },
       });
-      if (!user || user.deletedAt !== null) {
+      if (!user) {
         throw new UnauthorizedException('Invalid access token');
       }
       if (
@@ -67,11 +75,31 @@ export class AuthGuard implements CanActivate {
       ) {
         throw new UnauthorizedException('Invalid access token');
       }
+      if (user.deletedAt !== null) {
+        const nowMs = Date.now();
+        if (!user.scheduledPurgeAt || user.scheduledPurgeAt.getTime() <= nowMs) {
+          throw new UnauthorizedException('Invalid access token');
+        }
+        const method = String(request.method ?? '').toUpperCase();
+        const reqPath = String(request.originalUrl ?? request.url ?? '').split('?')[0];
+        const isReadOnlyMethod = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+        const isReactivateRoute = method === 'POST' && reqPath === '/users/me/reactivate';
+        if (!isReadOnlyMethod && !isReactivateRoute) {
+          throw new ForbiddenException({
+            message: 'Account is scheduled for deletion (read-only mode). Reactivate your account to make changes.',
+            code: 'ACCOUNT_PENDING_DELETION',
+            scheduledPurgeAt: user.scheduledPurgeAt,
+          });
+        }
+      }
       // 💡 We're assigning the payload to the request object here
       // so that we can access it in our route handlers
       request['userId'] = payload.sub;
       request['userRole'] = user.role;
-    } catch {
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        throw err;
+      }
       throw new UnauthorizedException('Invalid access token');
     }
     return true;

@@ -76,8 +76,28 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
         name: true,
         email: true,
         role: true,
+        deletedAt: true,
+        scheduledPurgeAt: true,
       },
     });
+  }
+
+  async reactivateSelf(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, deletedAt: true, scheduledPurgeAt: true },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found.');
+    }
+    if (user.deletedAt !== null) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { deletedAt: null, scheduledPurgeAt: null },
+      });
+      this.logger.log(JSON.stringify({ event: 'account_reactivated_self', userId }));
+    }
+    return { message: 'Account reactivated successfully.' };
   }
 
   async getAdminSummary() {
