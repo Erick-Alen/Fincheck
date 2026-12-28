@@ -122,7 +122,7 @@ See [docs/adr/README.md](docs/adr/README.md) for all Architecture Decision Recor
 
 ## Product backlog
 
-See the [action catalog](docs/action-catalog.md) for what Fincheck supports today and which actions the chat can handle. The [Fincheck backlog](docs/backlog.md) tracks account type customization and expense chat input improvements.
+See the [action catalog](docs/action-catalog.md) for what Fincheck supports today and which actions the chat can handle. The [Fincheck backlog](docs/backlog.md) tracks incremental UI refinements, and the [portfolio roadmap](docs/roadmap.md) tracks the upcoming security hardening, analytics, statement import, AI evals, observability, and AWS IaC waves.
 
 ## API tests
 
