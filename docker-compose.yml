@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fincheck-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fincheck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fincheck}
+      POSTGRES_DB: ${POSTGRES_DB:-fincheck}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - fincheck_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-fincheck} -d ${POSTGRES_DB:-fincheck}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  fincheck_pgdata:
+    driver: local

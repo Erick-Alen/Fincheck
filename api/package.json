@@ -18,7 +18,8 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest run --inspect-brk",
     "test:e2e": "vitest run expense-chat.spec.ts transactions.integration.spec.ts",
-    "e2e:server": "ts-node -r tsconfig-paths/register src/e2e/e2e-server.ts"
+    "e2e:server": "ts-node -r tsconfig-paths/register src/e2e/e2e-server.ts",
+    "seed:demo": "ts-node -r tsconfig-paths/register prisma/seed-demo.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.0.0",
