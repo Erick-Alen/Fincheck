@@ -275,6 +275,8 @@ export class AuthService {
         return null;
       }
 
+      this.assertNotPurged(user.deletedAt, user.scheduledPurgeAt);
+
       await tx.emailOtpCode.update({
         where: { id: active.id },
         data: { consumedAt: now },
@@ -292,8 +294,6 @@ export class AuthService {
       this.logger.warn(JSON.stringify({ event: 'email_verification_rejected', elapsedMs: Date.now() - startedAt }));
       throw new BadRequestException(INVALID_VERIFICATION_CODE_MESSAGE);
     }
-
-    this.assertNotPurged(verifiedUser.deletedAt, verifiedUser.scheduledPurgeAt);
 
     this.logger.log(
       JSON.stringify({

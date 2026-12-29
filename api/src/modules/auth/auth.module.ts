@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import type { NextFunction, Request, Response } from 'express';
 import { env } from 'src/shared/config/env';
-import { AuthController, OAuthLinkController } from './auth.controller';
+import { AuthController, clearOAuthNonceCookie, OAuthLinkController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OAuthProviderRegistry } from './oauth.providers';
 import { configuredPasswordResetMailer, PasswordResetMailer } from './password-reset.mailer';
@@ -28,4 +29,16 @@ import { configuredPasswordResetMailer, PasswordResetMailer } from './password-r
   ],
   exports: [PasswordResetMailer, OAuthProviderRegistry],
 })
-export class AuthModule {}
+export class AuthModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer
+      .apply((req: Request, res: Response, next: NextFunction) => {
+        clearOAuthNonceCookie(res, Boolean(req.secure));
+        next();
+      })
+      .forRoutes(
+        { path: 'auth/oauth/:provider/callback', method: RequestMethod.POST },
+        { path: 'auth/oauth/:provider/link/callback', method: RequestMethod.POST },
+      );
+  }
+}

@@ -54,7 +54,7 @@ function setOAuthNonceCookie(res: Response, nonce: string, secure: boolean): voi
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-function clearOAuthNonceCookie(res: Response, secure: boolean): void {
+export function clearOAuthNonceCookie(res: Response, secure: boolean): void {
   const parts = [
     `${OAUTH_NONCE_COOKIE}=`,
     'Max-Age=0',

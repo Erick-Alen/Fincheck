@@ -945,4 +945,59 @@ describe('OAuth identity & signup hardening (H1, H2, M1)', () => {
       await proxyApp.instance.close();
     }
   });
+
+  it('clears fincheck_oauth_nonce cookie even on 400 validation errors and 401 unauthenticated link callbacks', async () => {
+    const malformedPublic = await request(app.getHttpServer())
+      .post('/auth/oauth/google/callback')
+      .set('Cookie', 'fincheck_oauth_nonce=stale-nonce')
+      .send({})
+      .expect(400);
+    expect(extractCookieHeader(malformedPublic)).toContain('fincheck_oauth_nonce=; Max-Age=0');
+
+    const unauthLink = await request(app.getHttpServer())
+      .post('/auth/oauth/google/link/callback')
+      .set('Cookie', 'fincheck_oauth_nonce=stale-nonce')
+      .send({ code: 'c', state: 's', redirectUri: 'http://localhost:5173/oauth/callback/google/link' })
+      .expect(401);
+    expect(extractCookieHeader(unauthLink)).toContain('fincheck_oauth_nonce=; Max-Age=0');
+  });
+
+  it('rolls back verify-email changes when account is purge-expired', async () => {
+    const email = `purged-verify-${randomUUID()}@x.com`;
+    const password = 'UserPass@123';
+
+    await request(app.getHttpServer())
+      .post('/auth/signup')
+      .set('X-Forwarded-For', testIp)
+      .send({ name: 'Purged', email, password })
+      .expect(201);
+
+    const code = sentMessages[sentMessages.length - 1]!.code;
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        deletedAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000),
+        scheduledPurgeAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    try {
+      await request(app.getHttpServer())
+        .post('/auth/verify-email')
+        .set('X-Forwarded-For', testIp)
+        .send({ email, code, password })
+        .expect(403);
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      expect(after.emailVerifiedAt).toBeNull();
+      const otpRow = await prisma.emailOtpCode.findFirstOrThrow({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(otpRow.consumedAt).toBeNull();
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
+    }
+  });
 });
