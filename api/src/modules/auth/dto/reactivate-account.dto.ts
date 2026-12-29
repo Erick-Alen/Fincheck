@@ -1,4 +1,5 @@
-import { Equals, IsEmail, IsNotEmpty, Matches } from 'class-validator';
+import { Equals, IsEmail, IsNotEmpty, IsString, Matches } from 'class-validator';
+import { NormalizeEmail } from 'src/shared/email';
 
 export class ConfirmAccountDeletionDto {
   @Matches(/^\d{6}$/, { message: 'Code must be a 6-digit number' })
@@ -9,6 +10,8 @@ export class ConfirmAccountDeletionDto {
 }
 
 export class ReactivateAccountDto {
+  @NormalizeEmail()
+  @IsString()
   @IsNotEmpty()
   @IsEmail()
   email: string;

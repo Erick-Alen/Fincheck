@@ -92,7 +92,7 @@ describe('Password recovery routes', () => {
     const email = `recovery-${randomUUID()}@fincheck.local`;
     const hashedPassword = await hash(password, 12);
     const user = await prisma.user.create({
-      data: { name: 'Recovery User', email, password: hashedPassword },
+      data: { name: 'Recovery User', email, password: hashedPassword, emailVerifiedAt: new Date() },
     });
     return { user, email, password };
   }

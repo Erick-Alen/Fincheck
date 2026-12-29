@@ -16,32 +16,27 @@ import { PrismaService } from 'src/shared/database/prisma.service';
 const E2E_OAUTH_PROFILES: Record<string, OAuthProfile> = {
   'google-primary': {
     providerAccountId: 'e2e-google-1',
-    email: 'erick.google@gmail.com',
-    emailVerified: true,
+    verifiedEmail: 'erick.google@gmail.com',
     name: 'Erick Google',
   },
   'google-secondary': {
     providerAccountId: 'e2e-google-2',
-    email: 'alen.erick98@gmail.com',
-    emailVerified: true,
+    verifiedEmail: 'alen.erick98@gmail.com',
     name: 'Erick Alen',
   },
   'ms-primary': {
     providerAccountId: 'e2e-ms-1',
-    email: 'erick.alen@live.com',
-    emailVerified: true,
+    verifiedEmail: 'erick.alen@live.com',
     name: 'Erick Live',
   },
   'ms-secondary': {
     providerAccountId: 'e2e-ms-2',
-    email: 'erick.ms2@live.com',
-    emailVerified: true,
+    verifiedEmail: 'erick.ms2@live.com',
     name: 'Erick MS2',
   },
   'google-unverified': {
     providerAccountId: 'e2e-google-unverified',
-    email: 'unverified@gmail.com',
-    emailVerified: false,
+    verifiedEmail: null,
     name: 'Unverified',
   },
 };
@@ -52,7 +47,7 @@ async function bootstrap() {
   process.env.OAUTH_GOOGLE_CLIENT_SECRET = 'e2e-google-client-secret';
   process.env.OAUTH_MICROSOFT_CLIENT_ID = 'e2e-ms-client-id';
   process.env.OAUTH_MICROSOFT_CLIENT_SECRET = 'e2e-ms-client-secret';
-  process.env.OAUTH_MICROSOFT_TENANT = 'common';
+  process.env.OAUTH_MICROSOFT_TENANT = 'consumers';
 
   const sentMessages: PasswordResetMessage[] = [];
   const googleAdapter = new GoogleOAuthAdapter(process.env);

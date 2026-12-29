@@ -140,40 +140,52 @@ describe('Social OAuth, Email OTP, and RBAC', () => {
     }
   });
 
-  it('completes Google and Microsoft OAuth callbacks, links verified emails, and rejects invalid states', async () => {
+  function extractNonceCookie(res: { headers: Record<string, unknown> }): string {
+    const raw = res.headers['set-cookie'];
+    const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+    const match = list.find(header => header.startsWith('fincheck_oauth_nonce='));
+    if (!match) {
+      throw new Error('Expected fincheck_oauth_nonce Set-Cookie header');
+    }
+    return match.split(';')[0];
+  }
+
+  it('completes Google and Microsoft OAuth callbacks, rejects auto-linking existing emails, and rejects invalid states', async () => {
     const googleRedirect = 'http://127.0.0.1:3000/oauth/callback/google';
     const googleStart = await request(app.getHttpServer())
       .get('/auth/oauth/google/start')
       .query({ redirectUri: googleRedirect })
       .expect(200);
     const googleState = new URL(googleStart.body.authorizationUrl as string).searchParams.get('state')!;
+    const googleCookie = extractNonceCookie(googleStart);
 
     await request(app.getHttpServer())
       .post('/auth/oauth/google/callback')
+      .set('Cookie', googleCookie)
       .send({ code: 'auth-code-1', state: `${googleState}tampered`, redirectUri: googleRedirect })
       .expect(400);
 
     const googleEmail = `google-${randomUUID()}@fincheck.local`;
     googleExchange.mockResolvedValueOnce({
       providerAccountId: `google-sub-${randomUUID()}`,
-      email: googleEmail,
-      emailVerified: false,
+      verifiedEmail: null,
       name: 'Unverified User',
     });
     await request(app.getHttpServer())
       .post('/auth/oauth/google/callback')
+      .set('Cookie', googleCookie)
       .send({ code: 'auth-code-1', state: googleState, redirectUri: googleRedirect })
       .expect(400);
 
     const googleSub = `google-sub-${randomUUID()}`;
     googleExchange.mockResolvedValueOnce({
       providerAccountId: googleSub,
-      email: googleEmail,
-      emailVerified: true,
+      verifiedEmail: googleEmail,
       name: 'Google User',
     });
     const googleCallback = await request(app.getHttpServer())
       .post('/auth/oauth/google/callback')
+      .set('Cookie', googleCookie)
       .send({ code: 'auth-code-2', state: googleState, redirectUri: googleRedirect })
       .expect(200);
     expect(typeof googleCallback.body.accessToken).toBe('string');
@@ -183,6 +195,7 @@ describe('Social OAuth, Email OTP, and RBAC', () => {
       include: { categories: true, oauthAccounts: true },
     });
     expect(createdUser.password).toBeNull();
+    expect(createdUser.emailVerifiedAt).not.toBeNull();
     expect(createdUser.categories.length).toBeGreaterThan(0);
     expect(createdUser.oauthAccounts).toEqual([
       expect.objectContaining({ provider: 'google', providerAccountId: googleSub }),
@@ -199,25 +212,27 @@ describe('Social OAuth, Email OTP, and RBAC', () => {
       .query({ redirectUri: msRedirect })
       .expect(200);
     const msState = new URL(msStart.body.authorizationUrl as string).searchParams.get('state')!;
+    const msCookie = extractNonceCookie(msStart);
     const msSub = `ms-sub-${randomUUID()}`;
     microsoftExchange.mockResolvedValueOnce({
       providerAccountId: msSub,
-      email: googleEmail,
-      emailVerified: true,
+      verifiedEmail: googleEmail,
       name: 'Google User',
     });
     const msCallback = await request(app.getHttpServer())
       .post('/auth/oauth/microsoft/callback')
+      .set('Cookie', msCookie)
       .send({ code: 'ms-code-1', state: msState, redirectUri: msRedirect })
-      .expect(200);
-    expect(typeof msCallback.body.accessToken).toBe('string');
+      .expect(409);
+    expect(msCallback.body.code).toBe('OAUTH_ACCOUNT_EXISTS');
 
     const linkedCount = await prisma.oAuthAccount.count({ where: { userId: createdUser.id } });
-    expect(linkedCount).toBe(2);
+    expect(linkedCount).toBe(1);
 
     microsoftExchange.mockRejectedValueOnce(new Error('Upstream Microsoft error'));
     await request(app.getHttpServer())
       .post('/auth/oauth/microsoft/callback')
+      .set('Cookie', msCookie)
       .send({ code: 'ms-code-2', state: msState, redirectUri: msRedirect })
       .expect(503);
 
@@ -358,10 +373,22 @@ describe('Social OAuth, Email OTP, and RBAC', () => {
     const password = 'RolePass@123';
 
     await prisma.user.create({
-      data: { name: 'Standard', email: standardEmail, password: await hash(password, 12), role: UserRole.USER },
+      data: {
+        name: 'Standard',
+        email: standardEmail,
+        password: await hash(password, 12),
+        role: UserRole.USER,
+        emailVerifiedAt: new Date(),
+      },
     });
     const admin = await prisma.user.create({
-      data: { name: 'Admin', email: adminEmail, password: await hash(password, 12), role: UserRole.ADMIN },
+      data: {
+        name: 'Admin',
+        email: adminEmail,
+        password: await hash(password, 12),
+        role: UserRole.ADMIN,
+        emailVerifiedAt: new Date(),
+      },
     });
 
     await request(app.getHttpServer()).get('/users/admin/summary').expect(401);

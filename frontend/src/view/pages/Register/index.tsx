@@ -1,11 +1,30 @@
 import { Link } from 'react-router-dom';
-import { Input } from '../../components/Input';
-import { Button } from '../../components/Button';
-import { useRegisterController } from './useRegisterController';
 import { routes } from '@/router/routes';
+import { Button } from '../../components/Button';
+import { EmailVerificationStep } from '../../components/EmailVerificationStep';
+import { Input } from '../../components/Input';
+import { useRegisterController } from './useRegisterController';
 
 const Register = () => {
-  const { errors, onSubmit, register, isPending } = useRegisterController()
+  const {
+    errors,
+    onSubmit,
+    register,
+    isPending,
+    pendingVerification,
+    clearPendingVerification,
+  } = useRegisterController();
+
+  if (pendingVerification) {
+    return (
+      <EmailVerificationStep
+        email={pendingVerification.email}
+        password={pendingVerification.password}
+        onBack={clearPendingVerification}
+      />
+    );
+  }
+
   return (
     <>
       <header className='w-full flex flex-col items-center gap-4 text-center'>

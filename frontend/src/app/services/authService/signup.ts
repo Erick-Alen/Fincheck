@@ -5,12 +5,11 @@ export type SignUpRequest = {
   email: string;
   password: string;
 }
-type SignUpResponse = {
-  accessToken: string;
+export type SignUpResponse = {
+  verificationRequired: true;
 }
 
 export const signup = async (params: SignUpRequest) => {
-  // await sleep()
-  const { data } = await httpClient.post<SignUpResponse>('/auth/signup', params)
+  const { data } = await httpClient.post<SignUpResponse>('/auth/signup', params);
   return data;
-}
+};

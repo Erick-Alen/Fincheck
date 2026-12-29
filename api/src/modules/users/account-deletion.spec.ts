@@ -71,6 +71,7 @@ describe('Account deletion and data export', () => {
         name: 'Delete User',
         email,
         password: await hash(password, 12),
+        emailVerifiedAt: new Date(),
       },
     });
     const loginRes = await request(app.getHttpServer())

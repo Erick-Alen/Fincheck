@@ -168,7 +168,7 @@ Pull requests targeting `main` run three validation gates in [pr-gates.yml](.git
 | `api/.env` | `DATABASE_URL` | PostgreSQL connection URL for Prisma. |
 | `api/.env` | `JWT_SECRET` | Local signing secret. Replace the example placeholder with a generated value. |
 | `api/.env` | `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET` | Optional Google OAuth 2.0 Web client credentials. |
-| `api/.env` | `OAUTH_MICROSOFT_CLIENT_ID`, `OAUTH_MICROSOFT_CLIENT_SECRET`, `OAUTH_MICROSOFT_TENANT` | Optional Microsoft Entra ID credentials (use `common` for personal + org accounts). |
+| `api/.env` | `OAUTH_MICROSOFT_CLIENT_ID`, `OAUTH_MICROSOFT_CLIENT_SECRET`, `OAUTH_MICROSOFT_TENANT`, `OAUTH_MICROSOFT_ALLOWED_TENANT_IDS` | Optional Microsoft OAuth credentials. `OAUTH_MICROSOFT_TENANT` defaults to `consumers`; `common` / `organizations` require `OAUTH_MICROSOFT_ALLOWED_TENANT_IDS` (comma-separated Entra tenant GUIDs) or the provider is disabled. Configure `xms_edov` and `email` as optional ID-token claims in the app registration. |
 | `frontend/.env` | `VITE_API_URL` | API base URL, `http://localhost:5000` for this setup. |
 
 ## Run locally

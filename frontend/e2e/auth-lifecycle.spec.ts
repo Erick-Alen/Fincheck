@@ -42,13 +42,16 @@ async function fetchLastCode(email: string): Promise<string> {
   return body.code;
 }
 
-test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
+test.describe('Auth, OAuth Linking, Account Deletion & Hardening E2E (T1-T16)', () => {
   test.beforeEach(async ({ request }) => {
     const res = await request.post(`${API_URL}/__e2e/reset`);
     expect(res.ok()).toBe(true);
   });
 
-  test('T1-T5: social login (Google & Microsoft), email OTP, and RBAC', async ({ page, request }) => {
+  test('T1-T5: social login (Google & Microsoft), no auto-link guidance + explicit link, email OTP, and RBAC', async ({
+    page,
+    request,
+  }) => {
     await page.goto('/login');
 
     // T1: providers visible
@@ -68,7 +71,7 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await page.getByText('Sign out').click();
     await expect(page).toHaveURL(/\/login$/);
 
-    // T3: Microsoft login auto-links to existing @live.com email account
+    // T3': Microsoft login does NOT auto-link to existing @live.com email account (409 guidance -> OTP login -> explicit connect -> Microsoft login)
     const signupRes = await request.post(`${API_URL}/auth/signup`, {
       data: { name: 'Erick Live', email: 'erick.alen@live.com', password: 'Password@123' },
     });
@@ -76,21 +79,12 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
 
     await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
     await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
-    await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Sign-in failed')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('alert')).toContainText(/already exists/i);
+    await expect(page.getByRole('alert')).toContainText(/Connected accounts/i);
     await pauseForReview(page);
-    await page.unroute('https://login.microsoftonline.com/**');
-
-    // T5: RBAC rejects standard USER on admin endpoint
-    const token = await page.evaluate(() => localStorage.getItem('accessToken'));
-    expect(token).toBeTruthy();
-    const adminRes = await request.get(`${API_URL}/users/admin/summary`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(adminRes.status()).toBe(403);
-
-    // Sign out for T4
-    await page.getByRole('button', { name: 'Account menu' }).click();
-    await page.getByText('Sign out').click();
+    await page.getByRole('link', { name: 'Back to sign in' }).click();
+    await expect(page).toHaveURL(/\/login$/);
 
     // T4: Passwordless Email OTP sign-in
     await page.getByRole('button', { name: 'Sign in with email code' }).click();
@@ -102,19 +96,67 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await page.getByRole('button', { name: 'Verify code' }).click();
     await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
     await pauseForReview(page);
+
+    // T5: RBAC rejects standard USER on admin endpoint
+    const token = await page.evaluate(() => localStorage.getItem('accessToken'));
+    expect(token).toBeTruthy();
+    const adminRes = await request.get(`${API_URL}/users/admin/summary`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(adminRes.status()).toBe(403);
+
+    // Explicitly connect Microsoft from Connected accounts
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Connected accounts').click();
+    await Promise.all([
+      page.waitForURL(/\/oauth\/callback\/microsoft\/link/),
+      page.getByRole('button', { name: 'Connect Microsoft' }).click(),
+    ]);
+    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+
+    // Sign out, then Continue with Microsoft signs into Erick Live via the explicit link
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign out').click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
+    await pauseForReview(page);
+    await page.unroute('https://login.microsoftonline.com/**');
   });
 
   test('T6-T11: anti-lockout, initial password, 409 conflict, cross-email link, and unlink', async ({ page, request }) => {
-    // Seed a second user owning ms-primary so T8 conflict triggers cleanly
+    // Seed a second user owning ms-primary via explicit linking (no silent auto-link)
     const seedRes = await request.post(`${API_URL}/auth/signup`, {
       data: { name: 'Other Live', email: 'erick.alen@live.com', password: 'Password@123' },
     });
     expect(seedRes.ok()).toBe(true);
+    const seedVerifyCode = await fetchLastCode('erick.alen@live.com');
+    const verifyRes = await request.post(`${API_URL}/auth/verify-email`, {
+      data: { email: 'erick.alen@live.com', code: seedVerifyCode, password: 'Password@123' },
+    });
+    expect(verifyRes.ok()).toBe(true);
+
     await page.goto('/login');
+    await page.getByLabel(/^email$/i).fill('erick.alen@live.com');
+    await page.getByLabel(/^password$/i).fill('Password@123');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Other Live')).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Connected accounts').click();
     await interceptExternalOAuth(page, 'microsoft', 'ms-primary');
-    await page.getByRole('button', { name: 'Continue with Microsoft' }).click();
+    await Promise.all([
+      page.waitForURL(/\/oauth\/callback\/microsoft\/link/),
+      page.getByRole('button', { name: 'Connect Microsoft' }).click(),
+    ]);
+    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+    await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByText('Other Live')).toBeVisible({ timeout: 15_000 });
     await page.unroute('https://login.microsoftonline.com/**');
+
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByText('Sign out').click();
 
@@ -181,6 +223,11 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await request.post(`${API_URL}/auth/signup`, {
       data: { name: 'Delete Tester', email: 'delete.e2e@live.com', password: 'Password@123' },
     });
+    const verifyCode = await fetchLastCode('delete.e2e@live.com');
+    const verifyRes = await request.post(`${API_URL}/auth/verify-email`, {
+      data: { email: 'delete.e2e@live.com', code: verifyCode, password: 'Password@123' },
+    });
+    expect(verifyRes.ok()).toBe(true);
 
     await page.goto('/login');
     await page.getByLabel(/^email$/i).fill('delete.e2e@live.com');
@@ -230,5 +277,43 @@ test.describe('Auth, OAuth Linking, and Account Deletion E2E (T1-T15)', () => {
     await page.reload();
     await expect(page.getByText(/read-only mode/i)).toBeHidden({ timeout: 15_000 });
     await pauseForReview(page);
+  });
+
+  test('T16: rejects cross-context OAuth callback URL (login CSRF protection)', async ({ browser }) => {
+    const contextA = await browser.newContext();
+    const contextB = await browser.newContext();
+    try {
+      const pageA = await contextA.newPage();
+      let capturedCallbackUrl = '';
+
+      await pageA.route('https://accounts.google.com/**', async route => {
+        const authUrl = new URL(route.request().url());
+        const state = authUrl.searchParams.get('state') ?? '';
+        const redirectUri = authUrl.searchParams.get('redirect_uri') ?? '';
+        const callbackUrl = new URL(redirectUri);
+        callbackUrl.searchParams.set('code', 'google-primary');
+        callbackUrl.searchParams.set('state', state);
+        capturedCallbackUrl = callbackUrl.toString();
+        await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<html><body>Captured OAuth redirect</body></html>',
+        });
+      });
+
+      await pageA.goto('/login');
+      await pageA.getByRole('button', { name: 'Continue with Google' }).click();
+      await expect.poll(() => capturedCallbackUrl).toContain('/oauth/callback/google?code=google-primary&state=');
+
+      const pageB = await contextB.newPage();
+      await pageB.goto(capturedCallbackUrl);
+      await expect(pageB.getByText('Sign-in failed')).toBeVisible({ timeout: 15_000 });
+      await expect(pageB.getByRole('alert')).toContainText('Invalid or expired OAuth state.');
+      const tokenInB = await pageB.evaluate(() => localStorage.getItem('accessToken'));
+      expect(tokenInB).toBeNull();
+    } finally {
+      await contextA.close();
+      await contextB.close();
+    }
   });
 });

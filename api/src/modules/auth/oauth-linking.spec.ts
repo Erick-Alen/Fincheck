@@ -90,12 +90,23 @@ describe('OAuth account linking, unlinking, and initial password', () => {
     process.env = originalEnv;
   });
 
+  function extractNonceCookie(res: { headers: Record<string, unknown> }): string {
+    const raw = res.headers['set-cookie'];
+    const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+    const match = list.find(header => header.startsWith('fincheck_oauth_nonce='));
+    if (!match) {
+      throw new Error('Expected fincheck_oauth_nonce Set-Cookie header');
+    }
+    return match.split(';')[0];
+  }
+
   async function createSignedInUser(email: string, password: string | null = 'Password@123') {
     const user = await prisma.user.create({
       data: {
         name: email.split('@')[0],
         email,
         password: password ? await hash(password, 12) : null,
+        emailVerifiedAt: new Date(),
       },
     });
     let accessToken = '';
@@ -116,14 +127,15 @@ describe('OAuth account linking, unlinking, and initial password', () => {
         .query({ redirectUri })
         .expect(200);
       const state = new URL(start.body.authorizationUrl as string).searchParams.get('state')!;
+      const cookie = extractNonceCookie(start);
       googleExchange.mockResolvedValueOnce({
-          providerAccountId: sub,
-        email,
-        emailVerified: true,
+        providerAccountId: sub,
+        verifiedEmail: email,
         name: user.name,
       });
       const cb = await request(app.getHttpServer())
         .post('/auth/oauth/google/callback')
+        .set('Cookie', cookie)
         .send({ code: 'seed-code', state, redirectUri })
         .expect(200);
       accessToken = cb.body.accessToken as string;
@@ -133,7 +145,7 @@ describe('OAuth account linking, unlinking, and initial password', () => {
 
   it('links a different-email social account to the signed-in user', async () => {
     const { user, accessToken } = await createSignedInUser('erick.alen@live.com');
-    const redirectUri = 'http://localhost:5173/oauth/callback/google?mode=link';
+    const redirectUri = 'http://localhost:5173/oauth/callback/google/link';
 
     const startRes = await request(app.getHttpServer())
       .get('/auth/oauth/google/link/start')
@@ -142,18 +154,19 @@ describe('OAuth account linking, unlinking, and initial password', () => {
       .expect(200);
 
     const state = new URL(startRes.body.authorizationUrl as string).searchParams.get('state')!;
+    const linkCookie = extractNonceCookie(startRes);
     expect(state).toBeTruthy();
 
     googleExchange.mockResolvedValueOnce({
       providerAccountId: 'google-sub-alen-98',
-      email: 'alen.erick98@gmail.com',
-      emailVerified: true,
+      verifiedEmail: 'alen.erick98@gmail.com',
       name: 'Erick Alen',
     });
 
     const linkRes = await request(app.getHttpServer())
       .post('/auth/oauth/google/link/callback')
       .set('Authorization', `Bearer ${accessToken}`)
+      .set('Cookie', linkCookie)
       .send({ code: 'google-link-code', state, redirectUri })
       .expect(200);
 
@@ -176,14 +189,15 @@ describe('OAuth account linking, unlinking, and initial password', () => {
       .query({ redirectUri: loginRedirectUri })
       .expect(200);
     const loginState = new URL(loginStart.body.authorizationUrl as string).searchParams.get('state')!;
+    const loginCookie = extractNonceCookie(loginStart);
     googleExchange.mockResolvedValueOnce({
       providerAccountId: 'google-sub-alen-98',
-      email: 'alen.erick98@gmail.com',
-      emailVerified: true,
+      verifiedEmail: 'alen.erick98@gmail.com',
       name: 'Erick Alen',
     });
     const loginCb = await request(app.getHttpServer())
       .post('/auth/oauth/google/callback')
+      .set('Cookie', loginCookie)
       .send({ code: 'google-login-code', state: loginState, redirectUri: loginRedirectUri })
       .expect(200);
 
@@ -200,23 +214,24 @@ describe('OAuth account linking, unlinking, and initial password', () => {
       .query({ redirectUri })
       .expect(200);
     const idempotentState = new URL(idempotentStart.body.authorizationUrl as string).searchParams.get('state')!;
+    const idempotentCookie = extractNonceCookie(idempotentStart);
     googleExchange.mockResolvedValueOnce({
       providerAccountId: 'google-sub-alen-98',
-      email: 'alen.erick98@gmail.com',
-      emailVerified: true,
+      verifiedEmail: 'alen.erick98@gmail.com',
       name: 'Erick Alen',
     });
     await request(app.getHttpServer())
       .post('/auth/oauth/google/link/callback')
       .set('Authorization', `Bearer ${accessToken}`)
+      .set('Cookie', idempotentCookie)
       .send({ code: 'google-relink-code', state: idempotentState, redirectUri })
       .expect(200);
   });
 
-  it('rejects mismatched user state, unverified email, and cross-account link conflicts', async () => {
+  it('links identities without a verified email and keeps user-bound state and 409 conflicts', async () => {
     const alice = await createSignedInUser('alice@live.com');
     const bob = await createSignedInUser('bob@live.com');
-    const redirectUri = 'http://localhost:5173/oauth/callback/google?mode=link';
+    const redirectUri = 'http://localhost:5173/oauth/callback/microsoft/link';
 
     // Unauthenticated requests are rejected (401)
     await request(app.getHttpServer()).get('/users/me/connections').expect(401);
@@ -235,46 +250,88 @@ describe('OAuth account linking, unlinking, and initial password', () => {
       .query({ redirectUri })
       .expect(400);
 
-    // Mismatched user state returns 400
+    // Mismatched user state (state minted for Alice, replayed by Bob with Bob's own cookie) returns 400
     const aliceStart = await request(app.getHttpServer())
-      .get('/auth/oauth/google/link/start')
+      .get('/auth/oauth/microsoft/link/start')
       .set('Authorization', `Bearer ${alice.accessToken}`)
       .query({ redirectUri })
       .expect(200);
     const aliceState = new URL(aliceStart.body.authorizationUrl as string).searchParams.get('state')!;
-    await request(app.getHttpServer())
-      .post('/auth/oauth/google/link/callback')
+    const aliceCookie = extractNonceCookie(aliceStart);
+
+    const bobStart = await request(app.getHttpServer())
+      .get('/auth/oauth/microsoft/link/start')
       .set('Authorization', `Bearer ${bob.accessToken}`)
+      .query({ redirectUri })
+      .expect(200);
+    const bobCookie = extractNonceCookie(bobStart);
+
+    await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/link/callback')
+      .set('Authorization', `Bearer ${bob.accessToken}`)
+      .set('Cookie', bobCookie)
       .send({ code: 'c1', state: aliceState, redirectUri })
       .expect(400);
 
-    // Unverified email returns 400
-    googleExchange.mockResolvedValueOnce({
-      providerAccountId: 'google-unverified-1',
-      email: 'unverified@gmail.com',
-      emailVerified: false,
-      name: 'Unverified',
+    // Verified email is NOT required for authenticated linking (200)
+    microsoftExchange.mockResolvedValueOnce({
+      providerAccountId: 'ms-no-edov-1',
+      verifiedEmail: null,
+      name: 'Alice MSA',
     });
-    await request(app.getHttpServer())
-      .post('/auth/oauth/google/link/callback')
+    const linkNoEmail = await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/link/callback')
       .set('Authorization', `Bearer ${alice.accessToken}`)
+      .set('Cookie', aliceCookie)
       .send({ code: 'c2', state: aliceState, redirectUri })
-      .expect(400);
+      .expect(200);
+    expect(linkNoEmail.body).toEqual({ linked: true, provider: 'microsoft' });
 
-    // Conflict (409) when Google identity already belongs to Bob
-    await prisma.oAuthAccount.create({
-      data: { userId: bob.user.id, provider: 'google', providerAccountId: 'google-shared-sub' },
+    // A later public Microsoft callback for that linked sub signs into Alice even with verifiedEmail: null
+    const loginRedirect = 'http://localhost:5173/oauth/callback/microsoft';
+    const loginStart = await request(app.getHttpServer())
+      .get('/auth/oauth/microsoft/start')
+      .query({ redirectUri: loginRedirect })
+      .expect(200);
+    const loginState = new URL(loginStart.body.authorizationUrl as string).searchParams.get('state')!;
+    const loginCookie = extractNonceCookie(loginStart);
+    microsoftExchange.mockResolvedValueOnce({
+      providerAccountId: 'ms-no-edov-1',
+      verifiedEmail: null,
+      name: 'Alice MSA',
     });
-    googleExchange.mockResolvedValueOnce({
-      providerAccountId: 'google-shared-sub',
-      email: 'bob.gmail@gmail.com',
-      emailVerified: true,
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/callback')
+      .set('Cookie', loginCookie)
+      .send({ code: 'login-c', state: loginState, redirectUri: loginRedirect })
+      .expect(200);
+    const meRes = await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${loginRes.body.accessToken}`)
+      .expect(200);
+    expect(meRes.body.email).toBe('alice@live.com');
+
+    // Conflict (409) when Microsoft identity already belongs to Bob
+    await prisma.oAuthAccount.create({
+      data: { userId: bob.user.id, provider: 'microsoft', providerAccountId: 'ms-shared-sub' },
+    });
+    const conflictStart = await request(app.getHttpServer())
+      .get('/auth/oauth/microsoft/link/start')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .query({ redirectUri })
+      .expect(200);
+    const conflictState = new URL(conflictStart.body.authorizationUrl as string).searchParams.get('state')!;
+    const conflictCookie = extractNonceCookie(conflictStart);
+    microsoftExchange.mockResolvedValueOnce({
+      providerAccountId: 'ms-shared-sub',
+      verifiedEmail: 'bob@live.com',
       name: 'Bob',
     });
     await request(app.getHttpServer())
-      .post('/auth/oauth/google/link/callback')
+      .post('/auth/oauth/microsoft/link/callback')
       .set('Authorization', `Bearer ${alice.accessToken}`)
-      .send({ code: 'c3', state: aliceState, redirectUri })
+      .set('Cookie', conflictCookie)
+      .send({ code: 'c3', state: conflictState, redirectUri })
       .expect(409);
 
     // 503 when OAuth provider is unconfigured
@@ -291,6 +348,66 @@ describe('OAuth account linking, unlinking, and initial password', () => {
     } finally {
       await unconfigured.instance.close();
     }
+  });
+
+  it('binds link state to the nonce cookie while keeping userId binding and query-free redirect', async () => {
+    const alice = await createSignedInUser('nonce-alice@live.com');
+    const redirectUri = 'http://localhost:5173/oauth/callback/microsoft/link';
+
+    // Unauthenticated link callback -> 401
+    await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/link/callback')
+      .send({ code: 'c', state: 's', redirectUri })
+      .expect(401);
+
+    const start1 = await request(app.getHttpServer())
+      .get('/auth/oauth/microsoft/link/start')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .query({ redirectUri })
+      .expect(200);
+    const state1 = new URL(start1.body.authorizationUrl as string).searchParams.get('state')!;
+    const cookie1 = extractNonceCookie(start1);
+
+    // Missing cookie -> 400, 0 exchange calls
+    const missingRes = await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/link/callback')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .send({ code: 'c1', state: state1, redirectUri })
+      .expect(400);
+    expect(missingRes.body.message).toBe('Invalid or expired OAuth link state.');
+    expect(microsoftExchange).toHaveBeenCalledTimes(0);
+
+    // Mismatched cookie -> 400, 0 exchange calls
+    const start2 = await request(app.getHttpServer())
+      .get('/auth/oauth/microsoft/link/start')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .query({ redirectUri })
+      .expect(200);
+    const cookie2 = extractNonceCookie(start2);
+
+    const mismatchRes = await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/link/callback')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .set('Cookie', cookie2)
+      .send({ code: 'c2', state: state1, redirectUri })
+      .expect(400);
+    expect(mismatchRes.body.message).toBe('Invalid or expired OAuth link state.');
+    expect(microsoftExchange).toHaveBeenCalledTimes(0);
+
+    // Matching cookie with query-free redirect -> 200
+    microsoftExchange.mockResolvedValueOnce({
+      providerAccountId: 'ms-nonce-ok',
+      verifiedEmail: null,
+      name: 'Alice Nonce',
+    });
+    const okRes = await request(app.getHttpServer())
+      .post('/auth/oauth/microsoft/link/callback')
+      .set('Authorization', `Bearer ${alice.accessToken}`)
+      .set('Cookie', cookie1)
+      .send({ code: 'c3', state: state1, redirectUri })
+      .expect(200);
+    expect(okRes.body).toEqual({ linked: true, provider: 'microsoft' });
+    expect(microsoftExchange).toHaveBeenCalledTimes(1);
   });
 
   it('prevents unlinking the last sign-in method until another method exists', async () => {

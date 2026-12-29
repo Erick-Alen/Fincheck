@@ -7,7 +7,7 @@ export interface PasswordResetMessage {
   to: string;
   code: string;
   expiresInMinutes: number;
-  purpose?: 'reset' | 'login' | 'delete';
+  purpose?: 'reset' | 'login' | 'delete' | 'verify_email';
 }
 
 export abstract class PasswordResetMailer {
@@ -28,6 +28,7 @@ export class LocalOutboxPasswordResetMailer extends PasswordResetMailer {
       to: message.to,
       code: message.code,
       expiresInMinutes: message.expiresInMinutes,
+      purpose: message.purpose ?? 'reset',
       sentAt: new Date().toISOString(),
     });
     await fs.promises.appendFile(this.outboxPath, `${line}\n`, 'utf8');
@@ -134,13 +135,17 @@ export class SmtpPasswordResetMailer extends PasswordResetMailer {
           ? 'Subject: Fincheck sign-in code'
           : message.purpose === 'delete'
             ? 'Subject: Fincheck account deletion code'
-            : 'Subject: Fincheck password recovery code';
+            : message.purpose === 'verify_email'
+              ? 'Subject: Fincheck email verification code'
+              : 'Subject: Fincheck password recovery code';
       const line =
         message.purpose === 'login'
           ? `Your Fincheck sign-in code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
           : message.purpose === 'delete'
             ? `Your Fincheck account deletion confirmation code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
-            : `Your Fincheck verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
+            : message.purpose === 'verify_email'
+              ? `Your Fincheck email verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
+              : `Your Fincheck verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
       const body = [
         `From: <${fromAddr}>`,
         `To: <${toAddr}>`,

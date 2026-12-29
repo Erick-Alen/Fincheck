@@ -11,10 +11,12 @@ import {
 import { resetPassword } from './resetPassword';
 import { signin } from './signin';
 import { signup } from './signup';
+import { verifyEmail } from './verifyEmail';
 
 export const authService = {
   signup,
   signin,
+  verifyEmail,
   forgotPassword,
   resetPassword,
   getProviders,

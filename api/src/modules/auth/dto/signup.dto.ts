@@ -1,4 +1,5 @@
 import { IsString, IsNotEmpty, IsEmail, MinLength } from 'class-validator';
+import { NormalizeEmail } from 'src/shared/email';
 
 export class SignUpDto {
   //ordem dos pipes não tem importância
@@ -6,6 +7,7 @@ export class SignUpDto {
   @IsNotEmpty()
   name: string;
 
+  @NormalizeEmail()
   @IsString()
   @IsNotEmpty()
   @IsEmail()

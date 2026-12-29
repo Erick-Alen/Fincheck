@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod'
-import { authService } from '../../../app/services/authService';
 import { useMutation } from '@tanstack/react-query';
-import { SignUpRequest } from '../../../app/services/authService/signup';
+import { isAxiosError } from 'axios';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
-import { useAuth } from '@/app/hooks/useAuth';
+import { z } from 'zod';
+import { authService } from '../../../app/services/authService';
+import { SignUpRequest } from '../../../app/services/authService/signup';
 
 const schema = z.object({
   name: z.string().min(1, 'name mandatory'),
@@ -16,9 +17,16 @@ const schema = z.object({
     .min(8, 'password must contain at least 8 characters'),
 });
 
-type FormData = z.infer<typeof schema>
+type FormData = z.infer<typeof schema>;
+
+export interface PendingVerification {
+  email: string;
+  password: string;
+}
 
 export const useRegisterController = () => {
+  const [pendingVerification, setPendingVerification] = useState<PendingVerification | null>(null);
+
   const {
     handleSubmit,
     register,
@@ -27,25 +35,40 @@ export const useRegisterController = () => {
     resolver: zodResolver(schema),
   });
 
-
   const { mutateAsync, isPending } = useMutation({
-    // mutationKey: ['signup-user'],
     mutationFn: async (data: SignUpRequest) => {
-      return authService.signup(data)
+      return authService.signup(data);
     },
   });
 
-  const { signIn } = useAuth();
-
-  const onSubmit = handleSubmit(async (data) => {
+  const onSubmit = handleSubmit(async data => {
     try {
-      const { accessToken } = await mutateAsync(data);
-      signIn(accessToken)
-      toast.success("Login success!")
-    } catch {
-      toast.error("Connection refused!")
+      const result = await mutateAsync(data);
+      if (result.verificationRequired) {
+        setPendingVerification({
+          email: data.email.trim().toLowerCase(),
+          password: data.password,
+        });
+      }
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409) {
+        toast.error('Email already in use.');
+        return;
+      }
+      toast.error('Could not create account. Try again.');
     }
-    // mutate()
   });
-  return { register, errors, onSubmit, isPending };
-}
+
+  const clearPendingVerification = () => {
+    setPendingVerification(null);
+  };
+
+  return {
+    register,
+    errors,
+    onSubmit,
+    isPending,
+    pendingVerification,
+    clearPendingVerification,
+  };
+};

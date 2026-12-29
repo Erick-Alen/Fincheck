@@ -25,6 +25,7 @@ model User {
   role              UserRole  @default(USER)
   tokenVersion      Int       @default(0) @map("token_version")
   passwordChangedAt DateTime? @map("password_changed_at")
+  emailVerifiedAt   DateTime? @map("email_verified_at")
   deletedAt         DateTime? @map("deleted_at")
   scheduledPurgeAt  DateTime? @map("scheduled_purge_at")
 

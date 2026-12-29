@@ -1,11 +1,25 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { normalizeEmail } from 'src/shared/email';
 
 export type OAuthProviderSlug = 'google' | 'microsoft';
 
+export const MICROSOFT_CONSUMER_TENANT_ID = '9188040d-6c67-4c5b-b112-36a304b66dad';
+
+export type MicrosoftClaimsRejectionReason = 'aud' | 'iss' | 'tid' | 'exp' | 'missing_sub';
+
+export class MicrosoftClaimsError extends Error {
+  constructor(
+    public readonly reason: MicrosoftClaimsRejectionReason,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MicrosoftClaimsError';
+  }
+}
+
 export interface OAuthProfile {
   providerAccountId: string;
-  email: string;
-  emailVerified: boolean;
+  verifiedEmail: string | null;
   name: string;
 }
 
@@ -26,6 +40,70 @@ export interface OAuthProviderAdapter {
   isConfigured(): boolean;
   buildAuthorizationUrl(params: OAuthAuthorizationParams): string;
   exchangeCode(params: OAuthExchangeParams): Promise<OAuthProfile>;
+}
+
+export interface MicrosoftIdTokenConfig {
+  clientId: string;
+  allowedTenantIds: ReadonlySet<string>;
+  nowMs?: number;
+}
+
+export function resolveMicrosoftAllowedTenantIds(tenantRaw?: string, allowlistRaw?: string): Set<string> {
+  const tenant = (tenantRaw?.trim() || 'consumers').toLowerCase();
+  const allowlist = (allowlistRaw ?? '')
+    .split(',')
+    .map(entry => entry.trim().toLowerCase())
+    .filter(entry => entry.length > 0);
+  const allowlistSet = new Set(allowlist);
+
+  if (tenant === 'common' || tenant === 'organizations') {
+    return allowlistSet;
+  }
+
+  const baseTenant = tenant === 'consumers' ? MICROSOFT_CONSUMER_TENANT_ID : tenant;
+  if (allowlistSet.size > 0) {
+    return allowlistSet.has(baseTenant) ? new Set([baseTenant]) : new Set();
+  }
+  return new Set([baseTenant]);
+}
+
+export function parseMicrosoftIdToken(
+  claims: Record<string, unknown>,
+  config: MicrosoftIdTokenConfig,
+): OAuthProfile {
+  const sub = typeof claims.sub === 'string' ? claims.sub.trim() : '';
+  if (!sub) {
+    throw new MicrosoftClaimsError('missing_sub', 'Microsoft ID token missing sub');
+  }
+
+  if (claims.aud !== config.clientId) {
+    throw new MicrosoftClaimsError('aud', 'Microsoft ID token aud does not match client ID');
+  }
+
+  const tid = typeof claims.tid === 'string' ? claims.tid.trim() : '';
+  if (!tid || !config.allowedTenantIds.has(tid.toLowerCase())) {
+    throw new MicrosoftClaimsError('tid', 'Microsoft ID token tid is not allowed');
+  }
+
+  const expectedIss = `https://login.microsoftonline.com/${tid}/v2.0`;
+  if (typeof claims.iss !== 'string' || claims.iss !== expectedIss) {
+    throw new MicrosoftClaimsError('iss', 'Microsoft ID token iss does not match tid');
+  }
+
+  const nowMs = config.nowMs ?? Date.now();
+  if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.exp * 1000 <= nowMs) {
+    throw new MicrosoftClaimsError('exp', 'Microsoft ID token is expired');
+  }
+
+  const rawEmail = typeof claims.email === 'string' ? claims.email.trim() : '';
+  const verifiedEmail = rawEmail.length > 0 && claims.xms_edov === true ? normalizeEmail(rawEmail) : null;
+  const rawName = typeof claims.name === 'string' ? claims.name.trim() : '';
+
+  return {
+    providerAccountId: sub,
+    verifiedEmail,
+    name: rawName || (verifiedEmail ? verifiedEmail.split('@')[0] : 'Microsoft User'),
+  };
 }
 
 function decodeJwtPayload(token: string): Record<string, unknown> {
@@ -102,33 +180,51 @@ export class GoogleOAuthAdapter implements OAuthProviderAdapter {
       email_verified?: boolean;
       name?: string;
     };
-    if (!user.sub || !user.email) {
-      throw new Error('Google userinfo missing sub or email');
+    if (!user.sub) {
+      throw new Error('Google userinfo missing sub');
     }
+    const verifiedEmail =
+      user.email_verified === true && typeof user.email === 'string' && user.email.trim().length > 0
+        ? normalizeEmail(user.email)
+        : null;
     return {
       providerAccountId: user.sub,
-      email: user.email,
-      emailVerified: Boolean(user.email_verified),
-      name: user.name?.trim() || user.email.split('@')[0],
+      verifiedEmail,
+      name: user.name?.trim() || (verifiedEmail ? verifiedEmail.split('@')[0] : 'Google User'),
     };
   }
 }
 
 export class MicrosoftOAuthAdapter implements OAuthProviderAdapter {
   readonly provider = 'microsoft' as const;
+  private readonly logger = new Logger(MicrosoftOAuthAdapter.name);
 
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
+  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {
+    const { clientId, clientSecret, tenant, allowedTenantIds } = this.getCredentials();
+    if (clientId && clientSecret && allowedTenantIds.size === 0) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'oauth_microsoft_disabled_missing_allowlist',
+          tenant,
+        }),
+      );
+    }
+  }
 
   private getCredentials() {
     const clientId = this.env.OAUTH_MICROSOFT_CLIENT_ID?.trim();
     const clientSecret = this.env.OAUTH_MICROSOFT_CLIENT_SECRET?.trim();
-    const tenant = this.env.OAUTH_MICROSOFT_TENANT?.trim() || 'common';
-    return { clientId, clientSecret, tenant };
+    const tenant = this.env.OAUTH_MICROSOFT_TENANT?.trim() || 'consumers';
+    const allowedTenantIds = resolveMicrosoftAllowedTenantIds(
+      tenant,
+      this.env.OAUTH_MICROSOFT_ALLOWED_TENANT_IDS,
+    );
+    return { clientId, clientSecret, tenant, allowedTenantIds };
   }
 
   isConfigured(): boolean {
-    const { clientId, clientSecret } = this.getCredentials();
-    return Boolean(clientId && clientSecret);
+    const { clientId, clientSecret, allowedTenantIds } = this.getCredentials();
+    return Boolean(clientId && clientSecret && allowedTenantIds.size > 0);
   }
 
   buildAuthorizationUrl(params: OAuthAuthorizationParams): string {
@@ -147,7 +243,7 @@ export class MicrosoftOAuthAdapter implements OAuthProviderAdapter {
   }
 
   async exchangeCode(params: OAuthExchangeParams): Promise<OAuthProfile> {
-    const { clientId, clientSecret, tenant } = this.getCredentials();
+    const { clientId, clientSecret, tenant, allowedTenantIds } = this.getCredentials();
     const tokenRes = await fetch(
       `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
       {
@@ -174,35 +270,16 @@ export class MicrosoftOAuthAdapter implements OAuthProviderAdapter {
       }
       throw new Error(`Microsoft token exchange failed with ${tokenRes.status}${errCode ? ` (${errCode})` : ''}`);
     }
-    const tokens = (await tokenRes.json()) as { access_token?: string; id_token?: string };
-    const idClaims = tokens.id_token ? decodeJwtPayload(tokens.id_token) : {};
-
-    let userInfo: Record<string, unknown> = {};
-    if (tokens.access_token) {
-      const userRes = await fetch('https://graph.microsoft.com/oidc/userinfo', {
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
-      });
-      if (userRes.ok) {
-        userInfo = (await userRes.json()) as Record<string, unknown>;
-      }
+    const tokens = (await tokenRes.json()) as { id_token?: string };
+    if (!tokens.id_token) {
+      throw new Error('Microsoft token response missing id_token');
     }
 
-    const sub = (userInfo.sub ?? idClaims.sub) as string | undefined;
-    const email = ((userInfo.email ?? idClaims.email ?? idClaims.preferred_username) as string | undefined)?.trim();
-    const name = ((userInfo.name ?? idClaims.name) as string | undefined)?.trim();
-    const explicitVerified = userInfo.email_verified ?? idClaims.email_verified ?? idClaims.xms_edov;
-    const emailVerified = explicitVerified === undefined ? Boolean(email) : Boolean(explicitVerified);
-
-    if (!sub || !email) {
-      throw new Error('Microsoft profile missing sub or email');
-    }
-
-    return {
-      providerAccountId: sub,
-      email,
-      emailVerified,
-      name: name || email.split('@')[0],
-    };
+    const idClaims = decodeJwtPayload(tokens.id_token);
+    return parseMicrosoftIdToken(idClaims, {
+      clientId: clientId ?? '',
+      allowedTenantIds,
+    });
   }
 }
 
