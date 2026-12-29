@@ -10,10 +10,15 @@ import { Spinner } from '@/view/components/Spinner';
 function extractOAuthError(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
     const data: unknown = error.response?.data;
-    if (data !== null && typeof data === 'object' && 'message' in data) {
-      if (typeof data.message === 'string') return data.message;
-      if (Array.isArray(data.message) && typeof data.message[0] === 'string') {
-        return data.message[0];
+    if (data !== null && typeof data === 'object') {
+      if ('message' in data) {
+        if (typeof data.message === 'string') return data.message;
+        if (Array.isArray(data.message) && typeof data.message[0] === 'string') {
+          return data.message[0];
+        }
+      }
+      if ('code' in data && data.code === 'OAUTH_ACCOUNT_EXISTS') {
+        return 'An account with this email already exists. Sign in with your password or an email code, then connect this provider from Connected accounts.';
       }
     }
   }

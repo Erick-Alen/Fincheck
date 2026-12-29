@@ -199,6 +199,7 @@ describe('Edge hardening, OpenAPI, and Healthchecks', () => {
         name: 'Throttle User',
         email,
         password: await hash(password, 4),
+        emailVerifiedAt: new Date(),
       },
     });
 

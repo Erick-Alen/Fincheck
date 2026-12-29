@@ -7,6 +7,7 @@ import { authService } from '@/app/services/authService';
 import type { OAuthProviderSlug } from '@/app/services/authService/providers';
 import { routes } from '@/router/routes';
 import { Button } from '../../components/Button';
+import { EmailVerificationStep } from '../../components/EmailVerificationStep';
 import { Input } from '../../components/Input';
 import { ProviderIcon } from '../../components/ProviderIcon';
 import { useLoginController } from './useLoginController';
@@ -37,7 +38,14 @@ const PROVIDER_LABELS: Record<OAuthProviderSlug, string> = {
 };
 
 const Login = () => {
-  const { onSubmit, register, errors, isPending } = useLoginController();
+  const {
+    onSubmit,
+    register,
+    errors,
+    isPending,
+    pendingVerification,
+    clearPendingVerification,
+  } = useLoginController();
   const { signIn } = useAuth();
   const location = useLocation();
   const resetMessage = extractResetMessage(location.state);
@@ -106,6 +114,16 @@ const Login = () => {
   };
 
   const oauthProviders = providers?.oauth ?? [];
+
+  if (pendingVerification) {
+    return (
+      <EmailVerificationStep
+        email={pendingVerification.email}
+        password={pendingVerification.password}
+        onBack={clearPendingVerification}
+      />
+    );
+  }
 
   return (
     <>

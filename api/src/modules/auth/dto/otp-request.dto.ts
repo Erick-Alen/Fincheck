@@ -1,13 +1,10 @@
-import { IsEmail, IsNotEmpty } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
+import { NormalizeEmail } from 'src/shared/email';
 
 export class OtpRequestDto {
-  @IsStringOrEmail()
+  @NormalizeEmail()
+  @IsString()
+  @IsNotEmpty()
+  @IsEmail()
   email: string;
-}
-
-function IsStringOrEmail() {
-  return function (target: object, propertyKey: string | symbol) {
-    IsNotEmpty()(target, propertyKey);
-    IsEmail()(target, propertyKey);
-  };
 }

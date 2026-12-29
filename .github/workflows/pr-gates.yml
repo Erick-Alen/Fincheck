@@ -39,9 +39,12 @@ jobs:
           cache-dependency-path: api/package-lock.json
       - name: Install API dependencies
         run: npm --prefix api ci
-      - name: Push Prisma schema
+      - name: Apply Prisma migrations and check drift
         working-directory: api
-        run: npx prisma generate && npx prisma db push --force-reset
+        run: >-
+          npx prisma generate
+          && npx prisma migrate reset --force --skip-seed
+          && npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
       - name: Install GStreamer tools for audio test fixtures
         run: sudo apt-get update && sudo apt-get install -y gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
       - name: Run API typecheck and integration tests
@@ -95,9 +98,12 @@ jobs:
           node-version: 20
       - name: Install API & Frontend dependencies
         run: npm --prefix api ci && npm --prefix frontend ci
-      - name: Push Prisma schema
+      - name: Apply Prisma migrations and check drift
         working-directory: api
-        run: npx prisma generate && npx prisma db push --force-reset
+        run: >-
+          npx prisma generate
+          && npx prisma migrate reset --force --skip-seed
+          && npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
       - name: Install Playwright Chromium
         run: npx --prefix frontend playwright install chromium --with-deps
       - name: Run Playwright E2E suite

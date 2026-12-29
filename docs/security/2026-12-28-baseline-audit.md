@@ -13,6 +13,8 @@ None confirmed. H1 becomes Critical if the Microsoft check below shows the email
 
 ## High
 
+> **Remediation status:** `H1`, `H2`, and `M1` remediated in PR 1.1b (see [ADR-0004](../adr/0004-oauth-identity-and-signup-hardening.md) and `.specs/features/oauth-identity-signup-hardening/plan.md`).
+
 **H1. A Microsoft sign-in can take over an existing account through an untrusted email claim**
 - **Code:**
   - [oauth.providers.ts:125](/home/erick/dev/jstack/Fincheck/api/src/modules/auth/oauth.providers.ts:125): `MicrosoftOAuthAdapter` uses tenant `'common'` by default.

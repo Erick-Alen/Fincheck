@@ -1,6 +1,8 @@
 import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
+import { NormalizeEmail } from 'src/shared/email';
 
 export class SigninDto {
+  @NormalizeEmail()
   @IsString()
   @IsNotEmpty()
   @IsEmail()

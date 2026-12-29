@@ -15,7 +15,7 @@ export async function getProviders(): Promise<AuthProvidersResponse> {
 export async function startOAuth(provider: OAuthProviderSlug, redirectUri: string) {
   const { data } = await httpClient.get<{ authorizationUrl: string }>(
     `/auth/oauth/${provider}/start`,
-    { params: { redirectUri } },
+    { params: { redirectUri }, withCredentials: true },
   );
   return data;
 }
@@ -27,6 +27,7 @@ export async function completeOAuth(
   const { data } = await httpClient.post<{ accessToken: string }>(
     `/auth/oauth/${provider}/callback`,
     body,
+    { withCredentials: true },
   );
   return data;
 }
@@ -34,7 +35,7 @@ export async function completeOAuth(
 export async function startOAuthLink(provider: OAuthProviderSlug, redirectUri: string) {
   const { data } = await httpClient.get<{ authorizationUrl: string }>(
     `/auth/oauth/${provider}/link/start`,
-    { params: { redirectUri } },
+    { params: { redirectUri }, withCredentials: true },
   );
   return data;
 }
@@ -46,6 +47,7 @@ export async function completeOAuthLink(
   const { data } = await httpClient.post<{ linked: boolean; provider: OAuthProviderSlug }>(
     `/auth/oauth/${provider}/link/callback`,
     body,
+    { withCredentials: true },
   );
   return data;
 }

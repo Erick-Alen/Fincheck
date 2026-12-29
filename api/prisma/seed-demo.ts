@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { BankAccountType, PrismaClient, TransactionType } from '@prisma/client';
 import { defaultCategories } from '../src/modules/categories/default-categories';
+import { normalizeEmail } from '../src/shared/email';
 
 interface SeedAccount {
   name: string;
@@ -101,7 +102,7 @@ const DEMO_TRANSACTIONS: SeedTransaction[] = [
 ];
 
 async function main() {
-  const emailArg = process.argv[2]?.trim().toLowerCase();
+  const emailArg = process.argv[2] ? normalizeEmail(process.argv[2]) : '';
   if (!emailArg) {
     console.error('Usage: npm --prefix api run seed:demo -- <user-email>');
     process.exit(1);
@@ -109,13 +110,19 @@ async function main() {
 
   const prisma = new PrismaClient();
   try {
-    const user = await prisma.user.findFirst({
-      where: { email: { equals: emailArg, mode: 'insensitive' }, deletedAt: null },
-      select: { id: true, email: true, name: true },
+    const user = await prisma.user.findUnique({
+      where: { email: emailArg },
+      select: { id: true, email: true, name: true, deletedAt: true, emailVerifiedAt: true },
     });
-    if (!user) {
+    if (!user || user.deletedAt !== null) {
       console.error(`Active user not found for email: ${emailArg}`);
       process.exit(1);
+    }
+    if (!user.emailVerifiedAt) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: new Date() },
+      });
     }
 
     const existingCategories = await prisma.category.findMany({
