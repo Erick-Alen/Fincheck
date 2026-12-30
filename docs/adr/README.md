@@ -6,3 +6,4 @@
 | [ADR-0002](0002-account-deletion-grace-period-readonly-and-export.md) | Account deletion 30-day grace period, read-only access, and JSON export | Accepted |
 | [ADR-0003](0003-oauth-account-linking-and-anti-lockout.md) | Cross-email OAuth account linking, path-based callback, and anti-lockout guard | Accepted |
 | [ADR-0004](0004-oauth-identity-and-signup-hardening.md) | OAuth identity, email verification, and browser-bound state hardening (H1, H2, M1) | Accepted |
+| [ADR-0005](0005-api-edge-hardening-openapi-and-healthchecks.md) | API edge hardening, OpenAPI documentation, and healthcheck probes | Accepted |
