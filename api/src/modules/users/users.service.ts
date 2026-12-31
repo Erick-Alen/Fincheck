@@ -394,11 +394,12 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       if (!dto.currentPassword) {
         throw new BadRequestException('Current password is required.');
       }
+      const attemptTs = this.reservePasswordAttemptSlot(userId, Date.now());
       const matchesCurrent = await compare(dto.currentPassword, user.password!);
       if (!matchesCurrent) {
-        this.recordFailedPasswordAttempt(userId, Date.now());
         throw new BadRequestException('Current password is incorrect.');
       }
+      this.releasePasswordAttemptSlot(userId, attemptTs);
       const samePassword = await compare(dto.password, user.password!);
       if (samePassword) {
         throw new BadRequestException('New password must be different from your current password.');
@@ -459,13 +460,28 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     if (recent.length >= MAX_PASSWORD_ATTEMPTS) {
       throw new HttpException('Too many password change attempts. Try again later.', HttpStatus.TOO_MANY_REQUESTS);
     }
+    return recent;
   }
 
-  private recordFailedPasswordAttempt(userId: string, nowMs: number) {
-    const cutoff = nowMs - PASSWORD_ATTEMPT_WINDOW_MS;
-    const recent = (this.passwordAttemptBuckets.get(userId) ?? []).filter(ts => ts > cutoff);
+  private reservePasswordAttemptSlot(userId: string, nowMs: number): number {
+    const recent = this.assertPasswordAttemptsAllowed(userId, nowMs);
     recent.push(nowMs);
     this.passwordAttemptBuckets.set(userId, recent);
+    return nowMs;
+  }
+
+  private releasePasswordAttemptSlot(userId: string, attemptTs: number) {
+    const recent = this.passwordAttemptBuckets.get(userId);
+    if (!recent) return;
+    const idx = recent.indexOf(attemptTs);
+    if (idx !== -1) {
+      recent.splice(idx, 1);
+    }
+    if (recent.length > 0) {
+      this.passwordAttemptBuckets.set(userId, recent);
+    } else {
+      this.passwordAttemptBuckets.delete(userId);
+    }
   }
 
   async purgeExpiredDeletedAccounts(now = new Date()) {

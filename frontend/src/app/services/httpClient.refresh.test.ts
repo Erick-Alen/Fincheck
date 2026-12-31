@@ -136,4 +136,51 @@ describe('httpClient single-flight refresh & 401 retry', () => {
     ).rejects.toBeDefined();
     expect(refreshCalls).toBe(0);
   });
+
+  it('does not clear session when retried request fails with 403 after a successful refresh', async () => {
+    setAccessToken('expired-token');
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+
+    const adapter: AxiosAdapter = async config => {
+      if (config.url === '/auth/refresh') {
+        return okResponse(config, { accessToken: 'fresh-token' });
+      }
+      if (config.headers?.['Authorization'] === 'Bearer fresh-token') {
+        throw errorResponse(config, 403, { code: 'ACCOUNT_PENDING_DELETION' });
+      }
+      throw errorResponse(config, 401, { message: 'Invalid access token' });
+    };
+    httpClient.defaults.adapter = adapter;
+
+    await expect(httpClient.post('/transactions', {})).rejects.toBeDefined();
+    expect(getAccessToken()).toBe('fresh-token');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('reuses updated in-memory token instead of refreshing twice on late 401', async () => {
+    setAccessToken('old-token');
+    let refreshCalls = 0;
+
+    const adapter: AxiosAdapter = async config => {
+      if (config.url === '/auth/refresh') {
+        refreshCalls += 1;
+        return okResponse(config, { accessToken: 'newer-token' });
+      }
+      if (config.headers?.['Authorization'] === 'Bearer newer-token') {
+        return okResponse(config, { ok: true });
+      }
+      throw errorResponse(config, 401, { message: 'Expired' });
+    };
+    httpClient.defaults.adapter = adapter;
+
+    await httpClient.get('/bank-accounts');
+    expect(refreshCalls).toBe(1);
+
+    // Simulate a late 401 whose original request carried old-token
+    await expect(
+      httpClient.get('/categories', { headers: { Authorization: 'Bearer old-token' } }),
+    ).resolves.toMatchObject({ data: { ok: true } });
+    expect(refreshCalls).toBe(1);
+  });
 });

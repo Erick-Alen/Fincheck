@@ -78,18 +78,31 @@ httpClient.interceptors.response.use(
       }
 
       config._retry = true;
-      try {
-        const nextToken = await refreshAccessToken();
-        config.headers = config.headers ?? new axios.AxiosHeaders();
-        config.headers['Authorization'] = `Bearer ${nextToken}`;
-        return await httpClient(config);
-      } catch (refreshError) {
-        if (getAccessToken() !== null) {
-          clearAccessToken();
-          unauthorizedHandler?.();
+      const authHeader = config.headers?.['Authorization'];
+      const sentToken =
+        typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+          ? authHeader.slice(7)
+          : null;
+      const currentToken = getAccessToken();
+
+      let nextToken: string;
+      if (currentToken && sentToken && currentToken !== sentToken) {
+        nextToken = currentToken;
+      } else {
+        try {
+          nextToken = await refreshAccessToken();
+        } catch (refreshError) {
+          if (getAccessToken() !== null) {
+            clearAccessToken();
+            unauthorizedHandler?.();
+          }
+          return Promise.reject(refreshError);
         }
-        return Promise.reject(refreshError);
       }
+
+      config.headers = config.headers ?? new axios.AxiosHeaders();
+      config.headers['Authorization'] = `Bearer ${nextToken}`;
+      return httpClient(config);
     }
     return Promise.reject(error);
   },

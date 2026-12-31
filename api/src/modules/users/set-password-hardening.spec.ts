@@ -265,6 +265,30 @@ describe('setPassword (M3), resetPassword & account deletion session revocation'
       .set('Authorization', `Bearer ${rlSession.accessToken}`)
       .send({ currentPassword: 'RightPass@123', password: 'NewPass@456' })
       .expect(429);
+
+    // 4. Parallel wrong attempts cannot exceed the 5-failure limit
+    await prisma.user.create({
+      data: {
+        name: 'Parallel Limit User',
+        email: 'parallel-limit@example.com',
+        password: await hash('RightPass@123', 10),
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const parallelSession = await signIn('parallel-limit@example.com', 'RightPass@123', '198.51.121.200');
+    const parallelResponses = await Promise.all(
+      Array.from({ length: 7 }, (_, idx) =>
+        request(app.getHttpServer())
+          .post('/users/me/password')
+          .set('X-Forwarded-For', `198.51.121.${201 + idx}`)
+          .set('Authorization', `Bearer ${parallelSession.accessToken}`)
+          .send({ currentPassword: 'WrongPass@999', password: 'NewPass@456' }),
+      ),
+    );
+    const badRequestCount = parallelResponses.filter(r => r.status === 400).length;
+    const throttledCount = parallelResponses.filter(r => r.status === 429).length;
+    expect(badRequestCount).toBe(5);
+    expect(throttledCount).toBe(2);
   });
 
   it('revokes all refresh families on password reset and account deletion while preserving AuthGuard check order', async () => {

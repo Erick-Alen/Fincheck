@@ -201,6 +201,17 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
     const maxSeconds = getRefreshSessionMaxSeconds();
 
     const outcome = await this.prisma.$transaction(async tx => {
+      const meta = await tx.refreshToken.findUnique({
+        where: { tokenHash },
+        select: { userId: true },
+      });
+      if (!meta) {
+        return { status: 'rejected' as const, reason: 'not_found' as const };
+      }
+
+      // Serialize refresh mutations per user so rotate, reuse detection, signout, and revokeAllForUser cannot interleave.
+      await tx.$executeRaw`SELECT id FROM users WHERE id = ${meta.userId}::uuid FOR UPDATE`;
+
       const rows = await tx.$queryRaw<LockedRefreshTokenRow[]>`
         SELECT id, user_id, family_id, authenticated_at, expires_at, revoked_at, replaced_by_id, created_at
         FROM refresh_tokens
@@ -410,9 +421,12 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
     }
 
     const now = new Date();
-    const result = await this.prisma.refreshToken.updateMany({
-      where: { familyId: existing.familyId, revokedAt: null },
-      data: { revokedAt: now },
+    const result = await this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT id FROM users WHERE id = ${existing.userId}::uuid FOR UPDATE`;
+      return tx.refreshToken.updateMany({
+        where: { familyId: existing.familyId, revokedAt: null },
+        data: { revokedAt: now },
+      });
     });
 
     if (result.count > 0) {
@@ -431,12 +445,15 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
     tx?: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<number> {
-    const client = tx ?? this.prisma;
-    const result = await client.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: now },
-    });
-    return result.count;
+    const run = async (client: Prisma.TransactionClient) => {
+      await client.$executeRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+      const result = await client.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return result.count;
+    };
+    return tx ? run(tx) : this.prisma.$transaction(run);
   }
 
   async cleanupExpiredTokens(now = new Date()): Promise<{ deletedCount: number }> {

@@ -132,19 +132,43 @@ export class AuthService {
     if (!matchPassword) {
       throw new UnauthorizedException('Invalid Credentials');
     }
-    this.assertNotPurged(user.deletedAt, user.scheduledPurgeAt);
-    if (user.emailVerifiedAt === null) {
-      this.logger.warn(JSON.stringify({ event: 'signin_rejected_unverified', userId: user.id }));
-      throw new ForbiddenException({
-        code: 'EMAIL_NOT_VERIFIED',
-        message: 'Verify your email to continue.',
-      });
-    }
-    return this.refreshTokens.issueSession({
-      userId: user.id,
-      tokenVersion: user.tokenVersion,
-      role: user.role,
-      via: 'signin',
+    return this.prisma.$transaction(async tx => {
+      const rows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          token_version: number;
+          role: UserRole;
+          deleted_at: Date | null;
+          scheduled_purge_at: Date | null;
+          email_verified_at: Date | null;
+        }>
+      >`
+        SELECT id, token_version, role, deleted_at, scheduled_purge_at, email_verified_at
+        FROM users
+        WHERE id = ${user.id}::uuid
+        FOR UPDATE
+      `;
+      const lockedUser = rows[0];
+      if (!lockedUser || lockedUser.token_version !== user.tokenVersion) {
+        throw new UnauthorizedException('Invalid Credentials');
+      }
+      this.assertNotPurged(lockedUser.deleted_at, lockedUser.scheduled_purge_at);
+      if (lockedUser.email_verified_at === null) {
+        this.logger.warn(JSON.stringify({ event: 'signin_rejected_unverified', userId: lockedUser.id }));
+        throw new ForbiddenException({
+          code: 'EMAIL_NOT_VERIFIED',
+          message: 'Verify your email to continue.',
+        });
+      }
+      return this.refreshTokens.issueSession(
+        {
+          userId: lockedUser.id,
+          tokenVersion: lockedUser.token_version,
+          role: lockedUser.role,
+          via: 'signin',
+        },
+        tx,
+      );
     });
   }
 
