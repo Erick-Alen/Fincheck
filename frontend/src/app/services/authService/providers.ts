@@ -58,6 +58,8 @@ export async function requestEmailOtp(body: { email: string }) {
 }
 
 export async function verifyEmailOtp(body: { email: string; code: string }) {
-  const { data } = await httpClient.post<{ accessToken: string }>('/auth/otp/verify', body);
+  const { data } = await httpClient.post<{ accessToken: string }>('/auth/otp/verify', body, {
+    withCredentials: true,
+  });
   return data;
 }

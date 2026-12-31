@@ -1,11 +1,21 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
 import { Roles } from 'src/shared/decorators/Roles';
+import {
+  clearRefreshTokenCookie,
+  isSecureCookieRequest,
+  setRefreshTokenCookie,
+} from 'src/shared/http/cookies';
 import { ConfirmAccountDeletionDto } from '../auth/dto/reactivate-account.dto';
 import { SetPasswordDto } from './dto/set-password.dto';
 import { UsersService } from './users.service';
+
+interface AuthenticatedRequest extends Request {
+  authTime?: number;
+}
 
 function extractClientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
@@ -35,8 +45,15 @@ export class UsersController {
 
   @Post('/me/delete/confirm')
   @HttpCode(200)
-  confirmDeletion(@ActiveUserId() userId: string, @Body() dto: ConfirmAccountDeletionDto) {
-    return this.usersService.confirmAccountDeletion(userId, dto);
+  async confirmDeletion(
+    @ActiveUserId() userId: string,
+    @Body() dto: ConfirmAccountDeletionDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.usersService.confirmAccountDeletion(userId, dto);
+    clearRefreshTokenCookie(res, isSecureCookieRequest(req));
+    return result;
   }
 
   @Post('/me/reactivate')
@@ -55,10 +72,26 @@ export class UsersController {
     return this.usersService.unlinkOAuthProvider(userId, provider);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('/me/password')
   @HttpCode(200)
-  setPassword(@ActiveUserId() userId: string, @Body() dto: SetPasswordDto) {
-    return this.usersService.setPassword(userId, dto);
+  async setPassword(
+    @ActiveUserId() userId: string,
+    @Body() dto: SetPasswordDto,
+    @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.usersService.setPassword(userId, dto, req.authTime);
+    setRefreshTokenCookie(
+      res,
+      result.refreshToken,
+      result.refreshMaxAgeSeconds,
+      isSecureCookieRequest(req),
+    );
+    return {
+      message: result.message,
+      accessToken: result.accessToken,
+    };
   }
 
   @Roles(UserRole.ADMIN)

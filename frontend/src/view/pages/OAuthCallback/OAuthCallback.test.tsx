@@ -3,10 +3,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { storageKeys } from '@/app/config/storageKeys';
 import { AuthProvider } from '@/app/context/AuthContext';
 import { authService } from '@/app/services/authService';
 import { httpClient } from '@/app/services/httpClient';
+import { clearAccessToken } from '@/app/services/tokenStore';
 import { Router } from '@/router';
 
 function reply(config: InternalAxiosRequestConfig, data: unknown, status = 200): Promise<AxiosResponse> {
@@ -28,7 +28,7 @@ const originalAdapter = httpClient.defaults.adapter;
 describe('OAuthCallback and credentialed OAuth requests', () => {
   afterEach(() => {
     cleanup();
-    localStorage.removeItem(storageKeys.ACCESS_TOKEN);
+    clearAccessToken();
     httpClient.defaults.adapter = originalAdapter;
     vi.restoreAllMocks();
   });
@@ -37,9 +37,12 @@ describe('OAuthCallback and credentialed OAuth requests', () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
-    localStorage.removeItem(storageKeys.ACCESS_TOKEN);
+    clearAccessToken();
 
     const adapter: AxiosAdapter = async config => {
+      if (config.url === '/auth/refresh') {
+        return reply(config, { message: 'Invalid or expired refresh token.' }, 401);
+      }
       if (config.url === '/auth/oauth/microsoft/callback') {
         return reply(
           config,
@@ -74,7 +77,7 @@ describe('OAuthCallback and credentialed OAuth requests', () => {
     expect(backLink).toHaveAttribute('href', '/login');
     rendered.unmount();
 
-    // Service-level check: the four OAuth calls pass withCredentials: true; signin and signup do not
+    // Service-level check: session & OAuth calls pass withCredentials: true; signup does not
     const observed: Array<{ url?: string; withCredentials?: boolean }> = [];
     httpClient.defaults.adapter = async config => {
       observed.push({ url: config.url, withCredentials: config.withCredentials });
@@ -86,6 +89,9 @@ describe('OAuthCallback and credentialed OAuth requests', () => {
       }
       if (config.url === '/auth/signup') {
         return reply(config, { verificationRequired: true }, 201);
+      }
+      if (config.url === '/auth/signout') {
+        return reply(config, undefined, 204);
       }
       return reply(config, { accessToken: 'tok' });
     };
@@ -103,6 +109,10 @@ describe('OAuthCallback and credentialed OAuth requests', () => {
       redirectUri: 'http://localhost:5173/oauth/callback/microsoft/link',
     });
     await authService.signin({ email: 'a@b.com', password: 'Password@123' });
+    await authService.verifyEmail({ email: 'a@b.com', code: '123456', password: 'Password@123' });
+    await authService.verifyEmailOtp({ email: 'a@b.com', code: '123456' });
+    await authService.refresh();
+    await authService.signout();
     await authService.signup({ name: 'A', email: 'a@b.com', password: 'Password@123' });
 
     expect(observed).toEqual([
@@ -110,7 +120,11 @@ describe('OAuthCallback and credentialed OAuth requests', () => {
       { url: '/auth/oauth/google/callback', withCredentials: true },
       { url: '/auth/oauth/microsoft/link/start', withCredentials: true },
       { url: '/auth/oauth/microsoft/link/callback', withCredentials: true },
-      { url: '/auth/signin', withCredentials: undefined },
+      { url: '/auth/signin', withCredentials: true },
+      { url: '/auth/verify-email', withCredentials: true },
+      { url: '/auth/otp/verify', withCredentials: true },
+      { url: '/auth/refresh', withCredentials: true },
+      { url: '/auth/signout', withCredentials: true },
       { url: '/auth/signup', withCredentials: undefined },
     ]);
   });

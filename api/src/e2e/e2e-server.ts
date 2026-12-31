@@ -82,11 +82,12 @@ async function bootstrap() {
     .compile();
 
   const app = mod.createNestApplication();
+  const e2eWebPort = process.env.E2E_WEB_PORT || '4173';
   const e2eEnv: NodeJS.ProcessEnv = {
     ...process.env,
     ALLOWED_ORIGINS:
       process.env.ALLOWED_ORIGINS ||
-      'http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173',
+      `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://localhost:4174,http://127.0.0.1:4174,http://localhost:${e2eWebPort},http://127.0.0.1:${e2eWebPort}`,
   };
   configureApp(app, e2eEnv);
 
@@ -95,6 +96,7 @@ async function bootstrap() {
 
   expressApp.post('/__e2e/reset', async (_req: Request, res: Response) => {
     sentMessages.length = 0;
+    await prisma.refreshToken.deleteMany();
     await prisma.oAuthAccount.deleteMany();
     await prisma.emailOtpCode.deleteMany();
     await prisma.passwordResetCode.deleteMany();

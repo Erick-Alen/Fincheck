@@ -117,6 +117,8 @@ Beyond expense tracking, Fincheck implements a complete, production-oriented aut
 - **Cross-email OAuth linking, initial password, and anti-lockout** ([ADR-0003](docs/adr/0003-oauth-account-linking-and-anti-lockout.md), [spec](.specs/features/oauth-account-linking/plan.md)):
   - Authenticated **Connected accounts** modal allowing users to link Google and Microsoft profiles even across different email addresses (`/oauth/callback/:provider/link`), rejecting cross-user collisions with `409 Conflict`.
   - Transactional anti-lockout guard preventing disconnection of a user's sole login method until an 8+ character initial password (`POST /users/me/password`) or a second provider is configured.
+- **Rotating refresh tokens, reuse detection, and strict CSP** ([ADR-0006](docs/adr/0006-refresh-token-rotation-and-csp.md), [spec](.specs/features/refresh-token-rotation-csp/plan.md)):
+  - Short-lived `15m` in-memory access tokens paired with opaque SHA-256-hashed `HttpOnly; SameSite=Lax; Path=/auth` refresh cookies rotated under `SELECT … FOR UPDATE` with automatic family revocation + `tokenVersion` bump on reuse, CSRF header + `Origin` enforcement, cross-tab `BroadcastChannel` signout, and split API/Swagger + production SPA Content Security Policies.
 
 See [docs/adr/README.md](docs/adr/README.md) for all Architecture Decision Records and [AGENTS.md](AGENTS.md) for engineering invariants.
 
@@ -147,7 +149,7 @@ Vitest and React Testing Library exercise the actual router, dashboard, and HTTP
 
 ## End-to-end Playwright suite and CI gates
 
-A Playwright Chromium suite ([auth-lifecycle.spec.ts](frontend/e2e/auth-lifecycle.spec.ts)) exercises the full auth, OAuth linking, and account deletion lifecycle (`T1–T15`) against the real NestJS API, PostgreSQL, and Vite frontend:
+A Playwright Chromium suite ([auth-lifecycle.spec.ts](frontend/e2e/auth-lifecycle.spec.ts) and [csp-preview.spec.ts](frontend/e2e/csp-preview.spec.ts)) exercises the full auth, OAuth linking, refresh rotation, reuse detection, account deletion lifecycle (`T1–T18`), and production CSP verification against the real NestJS API, PostgreSQL, and Vite frontend:
 
 ```bash
 npm --prefix frontend run test:e2e          # Fast CI/local run (video only on failure)

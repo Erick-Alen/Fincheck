@@ -44,6 +44,7 @@ export class AuthGuard implements CanActivate {
         sub: string;
         tokenVersion?: number;
         iat?: number;
+        authTime?: number;
       }>(token, {
         secret: env.jwtSecret,
       });
@@ -96,6 +97,7 @@ export class AuthGuard implements CanActivate {
       // so that we can access it in our route handlers
       request['userId'] = payload.sub;
       request['userRole'] = user.role;
+      request['authTime'] = typeof payload.authTime === 'number' ? payload.authTime : undefined;
     } catch (err) {
       if (err instanceof ForbiddenException) {
         throw err;

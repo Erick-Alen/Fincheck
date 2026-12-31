@@ -1,8 +1,29 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  Logger,
+  Param,
+  Post,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
+import { parseAllowedOrigins } from 'src/app.setup';
 import { ActiveUserId } from 'src/shared/decorators/ActiveUserId';
 import { SetPublic } from 'src/shared/decorators/SetPublic';
+import {
+  clearRefreshTokenCookie,
+  isSecureCookieRequest,
+  readCookie,
+  REFRESH_TOKEN_COOKIE,
+  setCookieHeader,
+  setRefreshTokenCookie,
+} from 'src/shared/http/cookies';
 import { AuthService, OAUTH_NONCE_COOKIE } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { OAuthCallbackDto } from './dto/oauth-callback.dto';
@@ -23,23 +44,6 @@ function extractClientIp(req: Request): string {
   return first?.trim() || req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
-function readCookie(cookieHeader: string | undefined, name: string): string | undefined {
-  if (!cookieHeader) {
-    return undefined;
-  }
-  const pairs = cookieHeader.split(';');
-  for (const pair of pairs) {
-    const eqIndex = pair.indexOf('=');
-    if (eqIndex === -1) continue;
-    const key = pair.slice(0, eqIndex).trim();
-    if (key === name) {
-      const value = pair.slice(eqIndex + 1).trim();
-      return value.length > 0 ? value : undefined;
-    }
-  }
-  return undefined;
-}
-
 function setOAuthNonceCookie(res: Response, nonce: string, secure: boolean): void {
   const parts = [
     `${OAUTH_NONCE_COOKIE}=${nonce}`,
@@ -51,7 +55,7 @@ function setOAuthNonceCookie(res: Response, nonce: string, secure: boolean): voi
   if (secure) {
     parts.push('Secure');
   }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  setCookieHeader(res, OAUTH_NONCE_COOKIE, parts.join('; '));
 }
 
 export function clearOAuthNonceCookie(res: Response, secure: boolean): void {
@@ -65,19 +69,55 @@ export function clearOAuthNonceCookie(res: Response, secure: boolean): void {
   if (secure) {
     parts.push('Secure');
   }
-  res.setHeader('Set-Cookie', parts.join('; '));
+  setCookieHeader(res, OAUTH_NONCE_COOKIE, parts.join('; '));
 }
 
 @SetPublic()
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(private readonly authService: AuthService) {}
+
+  private assertCsrf(req: Request, route: string): void {
+    const csrfHeader = req.headers['x-fincheck-csrf'];
+    if (csrfHeader !== '1') {
+      this.logger.warn(JSON.stringify({ event: 'auth_csrf_rejected', route, reason: 'missing_header' }));
+      throw new ForbiddenException({
+        code: 'CSRF_CHECK_FAILED',
+        message: 'Missing or invalid CSRF header.',
+      });
+    }
+
+    const originHeader = req.headers.origin;
+    const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+    if (origin) {
+      const configuredOrigins = req.app?.get?.('fincheckAllowedOrigins') as Set<string> | undefined;
+      const allowedOrigins =
+        configuredOrigins instanceof Set
+          ? configuredOrigins
+          : new Set(parseAllowedOrigins(process.env.ALLOWED_ORIGINS));
+      if (!allowedOrigins.has(origin)) {
+        this.logger.warn(JSON.stringify({ event: 'auth_csrf_rejected', route, reason: 'disallowed_origin' }));
+        throw new ForbiddenException({
+          code: 'CSRF_CHECK_FAILED',
+          message: 'Missing or invalid CSRF header.',
+        });
+      }
+    }
+  }
 
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('signin')
   @HttpCode(200)
-  signin(@Body() signinDto: SigninDto) {
-    return this.authService.signin(signinDto);
+  async signin(
+    @Body() signinDto: SigninDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const session = await this.authService.signin(signinDto);
+    setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
+    return { accessToken: session.accessToken };
   }
 
   @Post('signup')
@@ -87,8 +127,14 @@ export class AuthController {
 
   @Post('verify-email')
   @HttpCode(200)
-  verifyEmail(@Body() dto: VerifyEmailDto, @Req() req: Request) {
-    return this.authService.verifyEmail(dto, extractClientIp(req));
+  async verifyEmail(
+    @Body() dto: VerifyEmailDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const session = await this.authService.verifyEmail(dto, extractClientIp(req));
+    setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
+    return { accessToken: session.accessToken };
   }
 
   @Post('forgot-password')
@@ -99,8 +145,14 @@ export class AuthController {
 
   @Post('reset-password')
   @HttpCode(200)
-  resetPassword(@Body() dto: ResetPasswordDto, @Req() req: Request) {
-    return this.authService.resetPassword(dto, extractClientIp(req));
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.resetPassword(dto, extractClientIp(req));
+    clearRefreshTokenCookie(res, isSecureCookieRequest(req));
+    return result;
   }
 
   @Get('providers')
@@ -116,7 +168,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { authorizationUrl, nonce } = await this.authService.startOAuth(provider, redirectUri);
-    setOAuthNonceCookie(res, nonce, Boolean(req.secure));
+    setOAuthNonceCookie(res, nonce, isSecureCookieRequest(req));
     return { authorizationUrl };
   }
 
@@ -128,9 +180,12 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const secure = isSecureCookieRequest(req);
     const nonce = readCookie(req.headers.cookie, OAUTH_NONCE_COOKIE);
-    clearOAuthNonceCookie(res, Boolean(req.secure));
-    return this.authService.completeOAuth(provider, dto, nonce);
+    clearOAuthNonceCookie(res, secure);
+    const session = await this.authService.completeOAuth(provider, dto, nonce);
+    setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, secure);
+    return { accessToken: session.accessToken };
   }
 
   @Post('otp/request')
@@ -141,14 +196,52 @@ export class AuthController {
 
   @Post('otp/verify')
   @HttpCode(200)
-  verifyOtp(@Body() dto: OtpVerifyDto, @Req() req: Request) {
-    return this.authService.verifyEmailOtp(dto, extractClientIp(req));
+  async verifyOtp(
+    @Body() dto: OtpVerifyDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const session = await this.authService.verifyEmailOtp(dto, extractClientIp(req));
+    setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
+    return { accessToken: session.accessToken };
   }
 
   @Post('reactivate')
   @HttpCode(200)
-  reactivate(@Body() dto: ReactivateAccountDto, @Req() req: Request) {
-    return this.authService.reactivateAccount(dto, extractClientIp(req));
+  async reactivate(
+    @Body() dto: ReactivateAccountDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const session = await this.authService.reactivateAccount(dto, extractClientIp(req));
+    setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
+    return { accessToken: session.accessToken };
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('refresh')
+  @HttpCode(200)
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.assertCsrf(req, '/auth/refresh');
+    const secure = isSecureCookieRequest(req);
+    const rawToken = readCookie(req.headers.cookie, REFRESH_TOKEN_COOKIE);
+    try {
+      const session = await this.authService.refresh(rawToken);
+      setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, secure);
+      return { accessToken: session.accessToken };
+    } catch (err) {
+      clearRefreshTokenCookie(res, secure);
+      throw err;
+    }
+  }
+
+  @Post('signout')
+  @HttpCode(204)
+  async signout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.assertCsrf(req, '/auth/signout');
+    const rawToken = readCookie(req.headers.cookie, REFRESH_TOKEN_COOKIE);
+    await this.authService.signout(rawToken);
+    clearRefreshTokenCookie(res, isSecureCookieRequest(req));
   }
 }
 
@@ -165,7 +258,7 @@ export class OAuthLinkController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { authorizationUrl, nonce } = await this.authService.startOAuthLink(userId, provider, redirectUri);
-    setOAuthNonceCookie(res, nonce, Boolean(req.secure));
+    setOAuthNonceCookie(res, nonce, isSecureCookieRequest(req));
     return { authorizationUrl };
   }
 
@@ -178,8 +271,9 @@ export class OAuthLinkController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const secure = isSecureCookieRequest(req);
     const nonce = readCookie(req.headers.cookie, OAUTH_NONCE_COOKIE);
-    clearOAuthNonceCookie(res, Boolean(req.secure));
+    clearOAuthNonceCookie(res, secure);
     return this.authService.completeOAuthLink(userId, provider, dto, nonce);
   }
 }

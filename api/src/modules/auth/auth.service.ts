@@ -28,6 +28,7 @@ import { SignUpDto } from './dto/signup.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { MicrosoftClaimsError, OAuthProviderRegistry, OAuthProviderSlug } from './oauth.providers';
 import { PasswordResetMailer } from './password-reset.mailer';
+import { RefreshTokenService } from './refresh-token.service';
 
 const RESET_TTL_MINUTES = 15;
 const RESET_WINDOW_MS = RESET_TTL_MINUTES * 60_000;
@@ -106,6 +107,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly mailer: PasswordResetMailer,
     private readonly oauthProviders: OAuthProviderRegistry,
+    private readonly refreshTokens: RefreshTokenService,
   ) {}
 
   private assertNotPurged(deletedAt: Date | null, scheduledPurgeAt: Date | null) {
@@ -130,16 +132,44 @@ export class AuthService {
     if (!matchPassword) {
       throw new UnauthorizedException('Invalid Credentials');
     }
-    this.assertNotPurged(user.deletedAt, user.scheduledPurgeAt);
-    if (user.emailVerifiedAt === null) {
-      this.logger.warn(JSON.stringify({ event: 'signin_rejected_unverified', userId: user.id }));
-      throw new ForbiddenException({
-        code: 'EMAIL_NOT_VERIFIED',
-        message: 'Verify your email to continue.',
-      });
-    }
-    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion, user.role);
-    return { accessToken };
+    return this.prisma.$transaction(async tx => {
+      const rows = await tx.$queryRaw<
+        Array<{
+          id: string;
+          token_version: number;
+          role: UserRole;
+          deleted_at: Date | null;
+          scheduled_purge_at: Date | null;
+          email_verified_at: Date | null;
+        }>
+      >`
+        SELECT id, token_version, role, deleted_at, scheduled_purge_at, email_verified_at
+        FROM users
+        WHERE id = ${user.id}::uuid
+        FOR UPDATE
+      `;
+      const lockedUser = rows[0];
+      if (!lockedUser || lockedUser.token_version !== user.tokenVersion) {
+        throw new UnauthorizedException('Invalid Credentials');
+      }
+      this.assertNotPurged(lockedUser.deleted_at, lockedUser.scheduled_purge_at);
+      if (lockedUser.email_verified_at === null) {
+        this.logger.warn(JSON.stringify({ event: 'signin_rejected_unverified', userId: lockedUser.id }));
+        throw new ForbiddenException({
+          code: 'EMAIL_NOT_VERIFIED',
+          message: 'Verify your email to continue.',
+        });
+      }
+      return this.refreshTokens.issueSession(
+        {
+          userId: lockedUser.id,
+          tokenVersion: lockedUser.token_version,
+          role: lockedUser.role,
+          via: 'signin',
+        },
+        tx,
+      );
+    });
   }
 
   async signup(signUpDto: SignUpDto, clientIp = 'unknown') {
@@ -303,12 +333,12 @@ export class AuthService {
       }),
     );
 
-    const accessToken = await this.generateAccessToken(
-      verifiedUser.id,
-      verifiedUser.tokenVersion,
-      verifiedUser.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: verifiedUser.id,
+      tokenVersion: verifiedUser.tokenVersion,
+      role: verifiedUser.role,
+      via: 'verify_email',
+    });
   }
 
   async forgotPassword(dto: ForgotPasswordDto, clientIp: string) {
@@ -431,6 +461,7 @@ export class AuthService {
           emailVerifiedAt: user.emailVerifiedAt ?? now,
         },
       });
+      await this.refreshTokens.revokeAllForUser(user.id, tx, now);
       return { status: 'updated' as const, userId: user.id, newlyVerified: user.emailVerifiedAt === null };
     });
 
@@ -795,12 +826,12 @@ export class AuthService {
         createdUser: result.createdUser,
       }),
     );
-    const accessToken = await this.generateAccessToken(
-      result.user.id,
-      result.user.tokenVersion,
-      result.user.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: result.user.id,
+      tokenVersion: result.user.tokenVersion,
+      role: result.user.role,
+      via: 'oauth',
+    });
   }
 
   async requestEmailOtp(dto: OtpRequestDto, clientIp: string) {
@@ -918,12 +949,12 @@ export class AuthService {
     this.assertNotPurged(verifiedUser.deletedAt, verifiedUser.scheduledPurgeAt);
 
     this.logger.log(JSON.stringify({ event: 'otp_verified', userId: verifiedUser.id, elapsedMs: Date.now() - startedAt }));
-    const accessToken = await this.generateAccessToken(
-      verifiedUser.id,
-      verifiedUser.tokenVersion,
-      verifiedUser.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: verifiedUser.id,
+      tokenVersion: verifiedUser.tokenVersion,
+      role: verifiedUser.role,
+      via: 'otp',
+    });
   }
 
   async reactivateAccount(dto: ReactivateAccountDto, clientIp: string) {
@@ -993,12 +1024,20 @@ export class AuthService {
     }
 
     this.logger.log(JSON.stringify({ event: 'account_reactivated', userId: reactivated.id }));
-    const accessToken = await this.generateAccessToken(
-      reactivated.id,
-      reactivated.tokenVersion,
-      reactivated.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: reactivated.id,
+      tokenVersion: reactivated.tokenVersion,
+      role: reactivated.role,
+      via: 'reactivate',
+    });
+  }
+
+  refresh(rawToken: string | undefined) {
+    return this.refreshTokens.rotateRefreshToken(rawToken);
+  }
+
+  signout(rawToken: string | undefined) {
+    return this.refreshTokens.revokeFamilyByRawToken(rawToken);
   }
 
   private logOAuthStateRejected(
@@ -1062,9 +1101,5 @@ export class AuthService {
       recent.push(nowMs);
       buckets.set(key, recent);
     }
-  }
-
-  private generateAccessToken(userId: string, tokenVersion: number, role: UserRole) {
-    return this.jwtService.signAsync({ sub: userId, tokenVersion, role });
   }
 }

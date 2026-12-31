@@ -11,6 +11,8 @@ export type ResetPasswordResponse = {
 };
 
 export const resetPassword = async (params: ResetPasswordRequest) => {
-  const { data } = await httpClient.post<ResetPasswordResponse>('/auth/reset-password', params);
+  const { data } = await httpClient.post<ResetPasswordResponse>('/auth/reset-password', params, {
+    withCredentials: true,
+  });
   return data;
 };

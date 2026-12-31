@@ -9,6 +9,7 @@ import {
   verifyEmailOtp,
 } from './providers';
 import { resetPassword } from './resetPassword';
+import { refresh, signout } from './session';
 import { signin } from './signin';
 import { signup } from './signup';
 import { verifyEmail } from './verifyEmail';
@@ -19,6 +20,8 @@ export const authService = {
   verifyEmail,
   forgotPassword,
   resetPassword,
+  refresh,
+  signout,
   getProviders,
   startOAuth,
   completeOAuth,

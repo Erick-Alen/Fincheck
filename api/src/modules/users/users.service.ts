@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -16,6 +17,7 @@ import { UsersRepository } from 'src/shared/database/repositories/users.reposito
 import { ConfirmAccountDeletionDto } from '../auth/dto/reactivate-account.dto';
 import { OAuthProviderRegistry } from '../auth/oauth.providers';
 import { PasswordResetMailer } from '../auth/password-reset.mailer';
+import { RefreshTokenService } from '../auth/refresh-token.service';
 import { SetPasswordDto } from './dto/set-password.dto';
 
 const DELETION_CODE_TTL_MINUTES = 15;
@@ -24,6 +26,16 @@ const DELETION_REQUEST_MAX_PER_WINDOW = 5;
 const DELETION_MAX_ATTEMPTS = 5;
 const GRACE_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const MAX_PASSWORD_ATTEMPTS = 5;
+const PASSWORD_ATTEMPT_WINDOW_MS = 15 * 60_000;
+const DEFAULT_REAUTH_WINDOW_SECONDS = 900;
+
+function getReauthWindowSeconds(envConfig: NodeJS.ProcessEnv = process.env): number {
+  const raw = envConfig.REAUTH_WINDOW_SECONDS;
+  if (!raw) return DEFAULT_REAUTH_WINDOW_SECONDS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_REAUTH_WINDOW_SECONDS;
+}
 
 interface LockedDeletionRow {
   id: string;
@@ -47,6 +59,7 @@ function digestsMatch(leftHex: string, rightHex: string): boolean {
 export class UsersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(UsersService.name);
   private readonly deletionBuckets = new Map<string, number[]>();
+  private readonly passwordAttemptBuckets = new Map<string, number[]>();
   private purgeTimer?: NodeJS.Timeout;
 
   constructor(
@@ -54,6 +67,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly mailer: PasswordResetMailer,
     private readonly oauthProviders: OAuthProviderRegistry,
+    private readonly refreshTokens: RefreshTokenService,
   ) {}
 
   onModuleInit() {
@@ -267,6 +281,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
           tokenVersion: { increment: 1 },
         },
       });
+      await this.refreshTokens.revokeAllForUser(user.id, tx, now);
       return { scheduledPurgeAt };
     });
 
@@ -353,7 +368,9 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     return { unlinked: true, provider: adapter.provider };
   }
 
-  async setPassword(userId: string, dto: SetPasswordDto) {
+  async setPassword(userId: string, dto: SetPasswordDto, authTime?: number) {
+    this.assertPasswordAttemptsAllowed(userId, Date.now());
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, password: true },
@@ -363,28 +380,108 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     }
 
     const initial = user.password === null;
-    if (user.password !== null) {
+    if (initial) {
+      const reauthWindowSeconds = getReauthWindowSeconds();
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      if (typeof authTime !== 'number' || nowSeconds - authTime > reauthWindowSeconds) {
+        this.logger.warn(JSON.stringify({ event: 'password_set_reauth_required', userId }));
+        throw new ForbiddenException({
+          code: 'REAUTH_REQUIRED',
+          message: 'Please sign in again before setting a password.',
+        });
+      }
+    } else {
       if (!dto.currentPassword) {
         throw new BadRequestException('Current password is required.');
       }
-      const matchesCurrent = await compare(dto.currentPassword, user.password);
+      const attemptTs = this.reservePasswordAttemptSlot(userId, Date.now());
+      const matchesCurrent = await compare(dto.currentPassword, user.password!);
       if (!matchesCurrent) {
         throw new BadRequestException('Current password is incorrect.');
       }
-      const samePassword = await compare(dto.password, user.password);
+      this.releasePasswordAttemptSlot(userId, attemptTs);
+      const samePassword = await compare(dto.password, user.password!);
       if (samePassword) {
         throw new BadRequestException('New password must be different from your current password.');
       }
     }
 
     const hashedPassword = await hash(dto.password, 12);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword },
+    const txOutcome = await this.prisma.$transaction(async tx => {
+      const now = new Date();
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          password: hashedPassword,
+          tokenVersion: { increment: 1 },
+          passwordChangedAt: now,
+        },
+        select: { id: true, tokenVersion: true, role: true },
+      });
+      const sessionsRevokedCount = await this.refreshTokens.revokeAllForUser(userId, tx, now);
+      const session = await this.refreshTokens.issueSession(
+        {
+          userId: updatedUser.id,
+          tokenVersion: updatedUser.tokenVersion,
+          role: updatedUser.role,
+          authenticatedAt: now,
+          via: 'set_password',
+        },
+        tx,
+      );
+      return { session, sessionsRevokedCount };
     });
 
-    this.logger.log(JSON.stringify({ event: 'password_updated', userId, initial }));
-    return { message: initial ? 'Password created successfully.' : 'Password updated successfully.' };
+    this.passwordAttemptBuckets.delete(userId);
+    this.logger.log(
+      JSON.stringify({
+        event: 'password_updated',
+        userId,
+        initial,
+        sessionsRevokedCount: txOutcome.sessionsRevokedCount,
+      }),
+    );
+    return {
+      message: initial ? 'Password created successfully.' : 'Password updated successfully.',
+      accessToken: txOutcome.session.accessToken,
+      refreshToken: txOutcome.session.refreshToken,
+      refreshMaxAgeSeconds: txOutcome.session.refreshMaxAgeSeconds,
+    };
+  }
+
+  private assertPasswordAttemptsAllowed(userId: string, nowMs: number) {
+    const cutoff = nowMs - PASSWORD_ATTEMPT_WINDOW_MS;
+    const recent = (this.passwordAttemptBuckets.get(userId) ?? []).filter(ts => ts > cutoff);
+    if (recent.length > 0) {
+      this.passwordAttemptBuckets.set(userId, recent);
+    } else {
+      this.passwordAttemptBuckets.delete(userId);
+    }
+    if (recent.length >= MAX_PASSWORD_ATTEMPTS) {
+      throw new HttpException('Too many password change attempts. Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    return recent;
+  }
+
+  private reservePasswordAttemptSlot(userId: string, nowMs: number): number {
+    const recent = this.assertPasswordAttemptsAllowed(userId, nowMs);
+    recent.push(nowMs);
+    this.passwordAttemptBuckets.set(userId, recent);
+    return nowMs;
+  }
+
+  private releasePasswordAttemptSlot(userId: string, attemptTs: number) {
+    const recent = this.passwordAttemptBuckets.get(userId);
+    if (!recent) return;
+    const idx = recent.indexOf(attemptTs);
+    if (idx !== -1) {
+      recent.splice(idx, 1);
+    }
+    if (recent.length > 0) {
+      this.passwordAttemptBuckets.set(userId, recent);
+    } else {
+      this.passwordAttemptBuckets.delete(userId);
+    }
   }
 
   async purgeExpiredDeletedAccounts(now = new Date()) {

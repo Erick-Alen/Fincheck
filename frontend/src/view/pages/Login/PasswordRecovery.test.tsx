@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it } from 'vitest';
-import { storageKeys } from '@/app/config/storageKeys';
 import { AuthProvider } from '@/app/context/AuthContext';
 import { httpClient } from '@/app/services/httpClient';
+import { clearAccessToken, getAccessToken, setAccessToken } from '@/app/services/tokenStore';
 import { Router } from '@/router';
 
 function reply(config: InternalAxiosRequestConfig, data: unknown, status = 200): Promise<AxiosResponse> {
@@ -38,12 +38,21 @@ function mountAt(
   });
 
   if (options.signedIn) {
-    localStorage.setItem(storageKeys.ACCESS_TOKEN, 'fixture-token');
+    setAccessToken('fixture-token');
   } else {
-    localStorage.removeItem(storageKeys.ACCESS_TOKEN);
+    clearAccessToken();
   }
 
   const adapter: AxiosAdapter = async config => {
+    if (config.url === '/auth/refresh') {
+      return reply(config, { message: 'Invalid or expired refresh token.' }, 401);
+    }
+    if (config.url === '/auth/signout') {
+      return reply(config, undefined, 204);
+    }
+    if (config.url === '/auth/providers' && !options.handleAuth) {
+      return reply(config, { oauth: [], emailOtp: true });
+    }
     if (config.url === '/users/me') {
       if (options.onUsersMe) {
         return options.onUsersMe(config);
@@ -88,6 +97,7 @@ function mountAt(
 
 afterEach(() => {
   cleanup();
+  clearAccessToken();
   localStorage.clear();
   httpClient.defaults.adapter = originalAdapter;
 });
@@ -257,7 +267,8 @@ describe('Password recovery UI', () => {
     window.dispatchEvent(new Event('focus'));
 
     await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 3000 });
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    expect(getAccessToken()).toBeNull();
+    expect(localStorage.getItem('accessToken')).toBeNull();
     view.unmount();
   });
 
