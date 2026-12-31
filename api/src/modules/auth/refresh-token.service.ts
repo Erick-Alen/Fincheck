@@ -9,6 +9,8 @@ import { JwtService } from '@nestjs/jwt';
 import { Prisma, UserRole } from '@prisma/client';
 import * as crypto from 'node:crypto';
 import { PrismaService } from 'src/shared/database/prisma.service';
+import type { AuditRequestContext } from 'src/shared/http/request-context';
+import { AuditLogService } from '../audit-log/audit-log.service';
 
 const DEFAULT_ACCESS_TOKEN_TTL = '15m';
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
@@ -82,6 +84,7 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -186,13 +189,24 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async rotateRefreshToken(rawToken: string | undefined): Promise<{
+  async rotateRefreshToken(
+    rawToken: string | undefined,
+    audit?: AuditRequestContext,
+  ): Promise<{
     accessToken: string;
     refreshToken: string;
     refreshMaxAgeSeconds: number;
   }> {
     if (!rawToken) {
       this.logger.warn(JSON.stringify({ event: 'refresh_token_rejected', reason: 'missing' }));
+      await this.auditLog.record({
+        action: 'AUTH_REFRESH_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'session',
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'missing' },
+      });
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
 
@@ -236,6 +250,23 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
             where: { id: row.user_id },
             data: { tokenVersion: { increment: 1 } },
           });
+          await this.auditLog.record(
+            {
+              userId: row.user_id,
+              action: 'AUTH_REFRESH_REUSE_DETECTED',
+              outcome: 'FAILURE',
+              resourceType: 'session',
+              resourceId: row.family_id,
+              clientIp: audit?.clientIp,
+              userAgent: audit?.userAgent,
+              metadata: {
+                familyId: row.family_id,
+                revokedCount: revoked.count,
+                tokenVersionBumped: true,
+              },
+            },
+            tx,
+          );
           return {
             status: 'reuse' as const,
             userId: row.user_id,
@@ -246,6 +277,23 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
         }
 
         if (row.replaced_by_id !== null) {
+          await this.auditLog.record(
+            {
+              userId: row.user_id,
+              action: 'AUTH_REFRESH_REUSE_DETECTED',
+              outcome: 'FAILURE',
+              resourceType: 'session',
+              resourceId: row.family_id,
+              clientIp: audit?.clientIp,
+              userAgent: audit?.userAgent,
+              metadata: {
+                familyId: row.family_id,
+                revokedCount: 0,
+                tokenVersionBumped: false,
+              },
+            },
+            tx,
+          );
           return {
             status: 'reuse' as const,
             userId: row.user_id,
@@ -347,6 +395,20 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
+      await this.auditLog.record(
+        {
+          userId: user.id,
+          action: 'AUTH_REFRESH_ROTATED',
+          outcome: 'SUCCESS',
+          resourceType: 'session',
+          resourceId: row.family_id,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { familyId: row.family_id },
+        },
+        tx,
+      );
+
       return {
         status: 'rotated' as const,
         userId: user.id,
@@ -381,6 +443,19 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
           ...(outcome.familyId ? { familyId: outcome.familyId } : {}),
         }),
       );
+      await this.auditLog.record({
+        userId: outcome.userId,
+        action: 'AUTH_REFRESH_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'session',
+        resourceId: outcome.familyId,
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: {
+          reason: outcome.reason,
+          ...(outcome.familyId ? { familyId: outcome.familyId } : {}),
+        },
+      });
       throw new UnauthorizedException(INVALID_REFRESH_MESSAGE);
     }
 
@@ -406,7 +481,10 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async revokeFamilyByRawToken(rawToken: string | undefined): Promise<void> {
+  async revokeFamilyByRawToken(
+    rawToken: string | undefined,
+    audit?: AuditRequestContext,
+  ): Promise<void> {
     if (!rawToken) {
       return;
     }
@@ -423,10 +501,26 @@ export class RefreshTokenService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const result = await this.prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT id FROM users WHERE id = ${existing.userId}::uuid FOR UPDATE`;
-      return tx.refreshToken.updateMany({
+      const updated = await tx.refreshToken.updateMany({
         where: { familyId: existing.familyId, revokedAt: null },
         data: { revokedAt: now },
       });
+      if (updated.count > 0) {
+        await this.auditLog.record(
+          {
+            userId: existing.userId,
+            action: 'AUTH_SIGNOUT',
+            outcome: 'SUCCESS',
+            resourceType: 'session',
+            resourceId: existing.familyId,
+            clientIp: audit?.clientIp,
+            userAgent: audit?.userAgent,
+            metadata: { familyId: existing.familyId },
+          },
+          tx,
+        );
+      }
+      return updated;
     });
 
     if (result.count > 0) {

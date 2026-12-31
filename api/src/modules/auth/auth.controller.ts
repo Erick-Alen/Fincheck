@@ -24,6 +24,8 @@ import {
   setCookieHeader,
   setRefreshTokenCookie,
 } from 'src/shared/http/cookies';
+import { extractAuditContext } from 'src/shared/http/request-context';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { AuthService, OAUTH_NONCE_COOKIE } from './auth.service';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { OAuthCallbackDto } from './dto/oauth-callback.dto';
@@ -37,12 +39,6 @@ import { VerifyEmailDto } from './dto/verify-email.dto';
 
 const OAUTH_NONCE_MAX_AGE_SECONDS = 600;
 const OAUTH_NONCE_PATH = '/auth/oauth';
-
-function extractClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  const first = Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(',')[0];
-  return first?.trim() || req.ip || req.socket?.remoteAddress || 'unknown';
-}
 
 function setOAuthNonceCookie(res: Response, nonce: string, secure: boolean): void {
   const parts = [
@@ -77,12 +73,24 @@ export function clearOAuthNonceCookie(res: Response, secure: boolean): void {
 export class AuthController {
   private readonly logger = new Logger(AuthController.name);
 
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
-  private assertCsrf(req: Request, route: string): void {
+  private async assertCsrf(req: Request, route: string): Promise<void> {
+    const audit = extractAuditContext(req);
     const csrfHeader = req.headers['x-fincheck-csrf'];
     if (csrfHeader !== '1') {
       this.logger.warn(JSON.stringify({ event: 'auth_csrf_rejected', route, reason: 'missing_header' }));
+      await this.auditLog.record({
+        action: 'AUTH_CSRF_REJECTED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit.clientIp,
+        userAgent: audit.userAgent,
+        metadata: { route, reason: 'missing_header' },
+      });
       throw new ForbiddenException({
         code: 'CSRF_CHECK_FAILED',
         message: 'Missing or invalid CSRF header.',
@@ -99,6 +107,14 @@ export class AuthController {
           : new Set(parseAllowedOrigins(process.env.ALLOWED_ORIGINS));
       if (!allowedOrigins.has(origin)) {
         this.logger.warn(JSON.stringify({ event: 'auth_csrf_rejected', route, reason: 'disallowed_origin' }));
+        await this.auditLog.record({
+          action: 'AUTH_CSRF_REJECTED',
+          outcome: 'FAILURE',
+          resourceType: 'auth',
+          clientIp: audit.clientIp,
+          userAgent: audit.userAgent,
+          metadata: { route, reason: 'disallowed_origin' },
+        });
         throw new ForbiddenException({
           code: 'CSRF_CHECK_FAILED',
           message: 'Missing or invalid CSRF header.',
@@ -115,14 +131,15 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const session = await this.authService.signin(signinDto);
+    const session = await this.authService.signin(signinDto, extractAuditContext(req));
     setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
     return { accessToken: session.accessToken };
   }
 
   @Post('signup')
   signup(@Body() signUpDto: SignUpDto, @Req() req: Request) {
-    return this.authService.signup(signUpDto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    return this.authService.signup(signUpDto, audit.clientIp ?? 'unknown', audit);
   }
 
   @Post('verify-email')
@@ -132,7 +149,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const session = await this.authService.verifyEmail(dto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    const session = await this.authService.verifyEmail(dto, audit.clientIp ?? 'unknown', audit);
     setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
     return { accessToken: session.accessToken };
   }
@@ -140,7 +158,8 @@ export class AuthController {
   @Post('forgot-password')
   @HttpCode(200)
   forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
-    return this.authService.forgotPassword(dto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    return this.authService.forgotPassword(dto, audit.clientIp ?? 'unknown', audit);
   }
 
   @Post('reset-password')
@@ -150,7 +169,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.resetPassword(dto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    const result = await this.authService.resetPassword(dto, audit.clientIp ?? 'unknown', audit);
     clearRefreshTokenCookie(res, isSecureCookieRequest(req));
     return result;
   }
@@ -183,7 +203,7 @@ export class AuthController {
     const secure = isSecureCookieRequest(req);
     const nonce = readCookie(req.headers.cookie, OAUTH_NONCE_COOKIE);
     clearOAuthNonceCookie(res, secure);
-    const session = await this.authService.completeOAuth(provider, dto, nonce);
+    const session = await this.authService.completeOAuth(provider, dto, nonce, extractAuditContext(req));
     setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, secure);
     return { accessToken: session.accessToken };
   }
@@ -191,7 +211,8 @@ export class AuthController {
   @Post('otp/request')
   @HttpCode(200)
   requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
-    return this.authService.requestEmailOtp(dto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    return this.authService.requestEmailOtp(dto, audit.clientIp ?? 'unknown', audit);
   }
 
   @Post('otp/verify')
@@ -201,7 +222,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const session = await this.authService.verifyEmailOtp(dto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    const session = await this.authService.verifyEmailOtp(dto, audit.clientIp ?? 'unknown', audit);
     setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
     return { accessToken: session.accessToken };
   }
@@ -213,7 +235,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const session = await this.authService.reactivateAccount(dto, extractClientIp(req));
+    const audit = extractAuditContext(req);
+    const session = await this.authService.reactivateAccount(dto, audit.clientIp ?? 'unknown', audit);
     setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, isSecureCookieRequest(req));
     return { accessToken: session.accessToken };
   }
@@ -222,11 +245,11 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    this.assertCsrf(req, '/auth/refresh');
+    await this.assertCsrf(req, '/auth/refresh');
     const secure = isSecureCookieRequest(req);
     const rawToken = readCookie(req.headers.cookie, REFRESH_TOKEN_COOKIE);
     try {
-      const session = await this.authService.refresh(rawToken);
+      const session = await this.authService.refresh(rawToken, extractAuditContext(req));
       setRefreshTokenCookie(res, session.refreshToken, session.refreshMaxAgeSeconds, secure);
       return { accessToken: session.accessToken };
     } catch (err) {
@@ -238,9 +261,9 @@ export class AuthController {
   @Post('signout')
   @HttpCode(204)
   async signout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    this.assertCsrf(req, '/auth/signout');
+    await this.assertCsrf(req, '/auth/signout');
     const rawToken = readCookie(req.headers.cookie, REFRESH_TOKEN_COOKIE);
-    await this.authService.signout(rawToken);
+    await this.authService.signout(rawToken, extractAuditContext(req));
     clearRefreshTokenCookie(res, isSecureCookieRequest(req));
   }
 }
@@ -274,6 +297,6 @@ export class OAuthLinkController {
     const secure = isSecureCookieRequest(req);
     const nonce = readCookie(req.headers.cookie, OAUTH_NONCE_COOKIE);
     clearOAuthNonceCookie(res, secure);
-    return this.authService.completeOAuthLink(userId, provider, dto, nonce);
+    return this.authService.completeOAuthLink(userId, provider, dto, nonce, extractAuditContext(req));
   }
 }

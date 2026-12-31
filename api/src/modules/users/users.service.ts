@@ -14,6 +14,8 @@ import { compare, hash } from 'bcryptjs';
 import * as crypto from 'node:crypto';
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { UsersRepository } from 'src/shared/database/repositories/users.repositories';
+import type { AuditRequestContext } from 'src/shared/http/request-context';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { ConfirmAccountDeletionDto } from '../auth/dto/reactivate-account.dto';
 import { OAuthProviderRegistry } from '../auth/oauth.providers';
 import { PasswordResetMailer } from '../auth/password-reset.mailer';
@@ -68,6 +70,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     private readonly mailer: PasswordResetMailer,
     private readonly oauthProviders: OAuthProviderRegistry,
     private readonly refreshTokens: RefreshTokenService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -96,7 +99,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async reactivateSelf(userId: string) {
+  async reactivateSelf(userId: string, audit?: AuditRequestContext) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, deletedAt: true, scheduledPurgeAt: true },
@@ -105,9 +108,24 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException('User not found.');
     }
     if (user.deletedAt !== null) {
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { deletedAt: null, scheduledPurgeAt: null },
+      await this.prisma.$transaction(async tx => {
+        await tx.user.update({
+          where: { id: userId },
+          data: { deletedAt: null, scheduledPurgeAt: null },
+        });
+        await this.auditLog.record(
+          {
+            userId,
+            action: 'USER_ACCOUNT_REACTIVATED',
+            outcome: 'SUCCESS',
+            resourceType: 'user',
+            resourceId: userId,
+            clientIp: audit?.clientIp,
+            userAgent: audit?.userAgent,
+            metadata: { via: 'reactivate' },
+          },
+          tx,
+        );
       });
       this.logger.log(JSON.stringify({ event: 'account_reactivated_self', userId }));
     }
@@ -119,7 +137,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     return { usersCount };
   }
 
-  async exportUserData(userId: string) {
+  async exportUserData(userId: string, audit?: AuditRequestContext) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, name: true, email: true, role: true },
@@ -153,6 +171,21 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       }),
     );
 
+    await this.auditLog.record({
+      userId,
+      action: 'USER_DATA_EXPORTED',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: userId,
+      clientIp: audit?.clientIp,
+      userAgent: audit?.userAgent,
+      metadata: {
+        accountsCount: bankAccounts.length,
+        categoriesCount: categories.length,
+        transactionsCount: transactions.length,
+      },
+    });
+
     return {
       exportedAt: new Date().toISOString(),
       user,
@@ -162,7 +195,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async requestAccountDeletion(userId: string, clientIp: string) {
+  async requestAccountDeletion(userId: string, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(userId, clientIp, startedAt);
 
@@ -217,10 +250,19 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
         elapsedMs: Date.now() - startedAt,
       }),
     );
+    await this.auditLog.record({
+      userId: user.id,
+      action: 'USER_DELETION_REQUESTED',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: user.id,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+    });
     return { message: 'A 6-digit account deletion confirmation code has been sent to your email.' };
   }
 
-  async confirmAccountDeletion(userId: string, dto: ConfirmAccountDeletionDto) {
+  async confirmAccountDeletion(userId: string, dto: ConfirmAccountDeletionDto, audit?: AuditRequestContext) {
     if (dto.confirmation !== 'DELETE') {
       throw new BadRequestException('Type DELETE to confirm account deletion');
     }
@@ -282,6 +324,19 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
         },
       });
       await this.refreshTokens.revokeAllForUser(user.id, tx, now);
+      await this.auditLog.record(
+        {
+          userId: user.id,
+          action: 'USER_DELETION_CONFIRMED',
+          outcome: 'SUCCESS',
+          resourceType: 'user',
+          resourceId: user.id,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { scheduledPurgeAt: scheduledPurgeAt.toISOString() },
+        },
+        tx,
+      );
       return { scheduledPurgeAt };
     });
 
@@ -328,7 +383,7 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async unlinkOAuthProvider(userId: string, provider: string) {
+  async unlinkOAuthProvider(userId: string, provider: string, audit?: AuditRequestContext) {
     const adapter = this.oauthProviders.get(provider);
     if (!adapter) {
       throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
@@ -362,14 +417,46 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       await tx.oAuthAccount.deleteMany({
         where: { userId, provider: adapter.provider },
       });
+      await this.auditLog.record(
+        {
+          userId,
+          action: 'AUTH_OAUTH_UNLINKED',
+          outcome: 'SUCCESS',
+          resourceType: 'oauth_account',
+          resourceId: adapter.provider,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { provider: adapter.provider },
+        },
+        tx,
+      );
     });
 
     this.logger.log(JSON.stringify({ event: 'oauth_account_unlinked', provider: adapter.provider, userId }));
     return { unlinked: true, provider: adapter.provider };
   }
 
-  async setPassword(userId: string, dto: SetPasswordDto, authTime?: number) {
-    this.assertPasswordAttemptsAllowed(userId, Date.now());
+  async setPassword(
+    userId: string,
+    dto: SetPasswordDto,
+    authTime?: number,
+    audit?: AuditRequestContext,
+  ) {
+    try {
+      this.assertPasswordAttemptsAllowed(userId, Date.now());
+    } catch (err) {
+      await this.auditLog.record({
+        userId,
+        action: 'USER_PASSWORD_CHANGE_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'user',
+        resourceId: userId,
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'rate_limited' },
+      });
+      throw err;
+    }
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -385,6 +472,16 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       const nowSeconds = Math.floor(Date.now() / 1000);
       if (typeof authTime !== 'number' || nowSeconds - authTime > reauthWindowSeconds) {
         this.logger.warn(JSON.stringify({ event: 'password_set_reauth_required', userId }));
+        await this.auditLog.record({
+          userId,
+          action: 'USER_PASSWORD_CHANGE_FAILED',
+          outcome: 'FAILURE',
+          resourceType: 'user',
+          resourceId: userId,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { initial: true, reason: 'reauth_required' },
+        });
         throw new ForbiddenException({
           code: 'REAUTH_REQUIRED',
           message: 'Please sign in again before setting a password.',
@@ -397,11 +494,31 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
       const attemptTs = this.reservePasswordAttemptSlot(userId, Date.now());
       const matchesCurrent = await compare(dto.currentPassword, user.password!);
       if (!matchesCurrent) {
+        await this.auditLog.record({
+          userId,
+          action: 'USER_PASSWORD_CHANGE_FAILED',
+          outcome: 'FAILURE',
+          resourceType: 'user',
+          resourceId: userId,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { initial: false, reason: 'wrong_current_password' },
+        });
         throw new BadRequestException('Current password is incorrect.');
       }
       this.releasePasswordAttemptSlot(userId, attemptTs);
       const samePassword = await compare(dto.password, user.password!);
       if (samePassword) {
+        await this.auditLog.record({
+          userId,
+          action: 'USER_PASSWORD_CHANGE_FAILED',
+          outcome: 'FAILURE',
+          resourceType: 'user',
+          resourceId: userId,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { initial: false, reason: 'same_password' },
+        });
         throw new BadRequestException('New password must be different from your current password.');
       }
     }
@@ -426,6 +543,19 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
           role: updatedUser.role,
           authenticatedAt: now,
           via: 'set_password',
+        },
+        tx,
+      );
+      await this.auditLog.record(
+        {
+          userId: updatedUser.id,
+          action: 'USER_PASSWORD_CHANGED',
+          outcome: 'SUCCESS',
+          resourceType: 'user',
+          resourceId: updatedUser.id,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { initial, sessionsRevokedCount },
         },
         tx,
       );
@@ -493,6 +623,13 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     });
     if (result.count > 0) {
       this.logger.log(JSON.stringify({ event: 'account_purged', purgedCount: result.count }));
+      await this.auditLog.record({
+        userId: null,
+        action: 'USER_ACCOUNT_PURGED',
+        outcome: 'SUCCESS',
+        resourceType: 'user',
+        metadata: { purgedCount: result.count },
+      });
     }
     return { purgedCount: result.count };
   }
