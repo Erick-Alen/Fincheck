@@ -37,22 +37,26 @@ test.describe('Statement Import E2E', () => {
     expect(res.ok()).toBe(true);
   });
 
-  test('review and reimport', async ({ page, request }) => {
-    // 1. Sign up & verify a synthetic user
-    const email = 'import-e2e@example.test';
-    const password = 'Password123!';
-    await page.goto('/register');
-    await page.getByLabel('Name').fill('Import Tester');
-    await page.getByLabel('Email').fill(email);
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Create account' }).click();
+  test('review and reimport', async ({ page }) => {
+    // 1. Sign in via mocked Google OAuth (avoids sharing the 127.0.0.1 signup/OTP rate-limit bucket with auth-lifecycle E2E)
+    await page.route('https://accounts.google.com/**', async route => {
+      const authUrl = new URL(route.request().url());
+      const state = authUrl.searchParams.get('state') ?? '';
+      const redirectUri = authUrl.searchParams.get('redirect_uri') ?? '';
+      const callbackUrl = new URL(redirectUri);
+      callbackUrl.searchParams.set('code', 'google-primary');
+      callbackUrl.searchParams.set('state', state);
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: `<script>window.location.replace(${JSON.stringify(callbackUrl.toString())});</script>`,
+      });
+    });
 
-    await expect(page.getByLabel('6-digit verification code')).toBeVisible();
-    const codeRes = await request.get(`${API_URL}/__e2e/last-code?email=${encodeURIComponent(email)}`);
-    const { code } = (await codeRes.json()) as { code: string };
-    await page.getByLabel('6-digit verification code').fill(code);
-    await page.getByRole('button', { name: 'Verify email' }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Continue with Google' }).click();
+    await expect(page.getByText('Erick Google')).toBeVisible({ timeout: 15_000 });
+    await page.unroute('https://accounts.google.com/**');
 
     // 2. Create a Checking bank account via Fab
     await page.getByRole('button', { name: 'Create a transaction or account' }).click();
