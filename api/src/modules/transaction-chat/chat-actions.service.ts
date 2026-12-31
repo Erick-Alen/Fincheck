@@ -11,6 +11,7 @@ import { calendarFormatter, chatPeriod } from './chat-period';
 import { literalSearch, money, notice, readFincheck } from './chat-queries';
 import { resolveExpenseDate } from './expense-date';
 import type { ModelExpenseIntent } from './expense-intent';
+import { assertPendingProposalCap } from './proposal-quota';
 
 type Action = Exclude<ExpenseChatAction, 'CREATE_EXPENSE' | 'DELETE_EXPENSE'>;
 type PreviewField = { label: string; detail: string };
@@ -185,9 +186,11 @@ export class ChatActionsService {
       const initialBalance = changes.initialBalance;
       const color = changes.color;
       if (changes.type) {
+        await assertPendingProposalCap(this.prisma, userId, 1);
         const account = { name: accountName, initialBalance, type: changes.type, color };
         return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
       }
+      await assertPendingProposalCap(this.prisma, userId, 3);
       const options = await Promise.all(
         [BankAccountType.CHECKING, BankAccountType.INVESTMENT, BankAccountType.CASH].map(accountType => {
           const account = { name: accountName, initialBalance, type: accountType, color };
@@ -208,6 +211,7 @@ export class ChatActionsService {
     });
     if (!matches.length) return notice('No matching accounts.');
     if (matches.length > maxOptions) return notice('Too many accounts share that name. Pick an account from the dashboard.');
+    await assertPendingProposalCap(this.prisma, userId, matches.length);
     const options = await Promise.all(matches.map(async account => {
       const before = accountValues(account);
       if (action === 'delete_account') {
@@ -247,6 +251,7 @@ export class ChatActionsService {
     const choices = categories.length ? categories : [null];
     if (accounts.length * choices.length > maxOptions) return notice('Include the account and income category to narrow the selection.');
 
+    await assertPendingProposalCap(this.prisma, userId, accounts.length * choices.length);
     const options = await Promise.all(accounts.flatMap(account => choices.map(category => {
       const values: TransactionValues = {
         name: name.trim(), value: amountCents / 100, date: date.toISOString(), type: TransactionType.INCOME,
@@ -290,6 +295,7 @@ export class ChatActionsService {
     if (!matches.length) return notice('No matching transactions.');
     if (matches.length > maxOptions) return notice('Several transactions match. Include another detail.');
     if (!editing) {
+      await assertPendingProposalCap(this.prisma, userId, matches.length);
       const options = await Promise.all(matches.map(target => {
         const before = transactionValues(target);
         return this.propose(userId, 'DELETE_INCOME', { id: target.id, before: { ...before } }, expiresAt, 'Review the income to delete.',
@@ -305,6 +311,7 @@ export class ChatActionsService {
     if (intent.dateText && !newDate) return notice('Include a valid new date.');
     const destination = intent.accountName?.trim() ? await this.findAccounts(userId, intent.accountName) : undefined;
     if (destination && destination.length !== 1) return notice('Use a unique destination account name.');
+    await assertPendingProposalCap(this.prisma, userId, matches.length);
     const options = await Promise.all(matches.map(async target => {
       const before = transactionValues(target);
       const account = destination?.[0] ?? target.bankAccount;

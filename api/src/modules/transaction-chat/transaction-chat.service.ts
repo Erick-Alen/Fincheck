@@ -1,13 +1,16 @@
 import {
   BadRequestException, ConflictException, HttpException, HttpStatus, Injectable,
-  InternalServerErrorException, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException,
+  InternalServerErrorException, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional, ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ExpenseChatProposal, Prisma } from '@prisma/client';
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { calendarFormatter } from 'src/shared/dates/local-calendar';
+import type { AuditRequestContext } from 'src/shared/http/request-context';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TransactionType } from '../transactions/entities/Transaction';
 import { TransactionsService } from '../transactions/transactions.service';
 import { categoryLabel, categoryMatchesName, defaultCategories } from '../categories/default-categories';
+import { parsePositiveIntEnv } from './audio-clip';
 import { ChatDraft, ChatMessageDto, QueuedChatStepDto, StepProgressDto } from './chat-message.dto';
 import { resolveExpenseDate } from './expense-date';
 import {
@@ -19,19 +22,50 @@ import {
   statedAccountName,
 } from './expense-intent';
 import { prepareExpenseDeletion } from './prepare-expense-deletion';
+import { assertPendingProposalCap, PendingProposalLimitException } from './proposal-quota';
 import { ChatActionsService } from './chat-actions.service';
 import { statedAmountCents } from './expense-amount';
 import { accountChangesFromMessage } from './account-intent';
 import { groundChatSteps, mergeAccountReplyIntoQueuedStep } from './multi-step-grounding';
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const PROPOSAL_TTL = 15 * MINUTE;
 const RECEIPT_TTL = 24 * 60 * MINUTE;
-const MESSAGES_PER_MINUTE = 10;
+const DEFAULT_MESSAGES_PER_MINUTE = 10;
+const DEFAULT_MESSAGES_PER_DAY = 200;
+const DEFAULT_NON_LLM_ACTIONS_PER_MINUTE = 30;
 const CANCEL_PHRASE_RE = /^(?:cancel|cancelar|desistir|esquecer|deixa\s+pra\s+l[áa]|n[ãa]o\s+quero\s+mais)[.!]?$/i;
 const itemFields = { id: true, name: true } as const;
 
 type NamedItem = { id: string; name: string };
+type RateBucket = { until: number; count: number };
+
+export function groundUpdateTransactionAmounts(
+  message: string,
+  intent: Pick<ModelExpenseIntent, 'amountCents' | 'targetAmountCents'>,
+): { amountCents: number | undefined; targetAmountCents: number | undefined } {
+  const stated = statedAmountCents(message);
+  const targetAmountCents =
+    intent.targetAmountCents != null && stated.includes(intent.targetAmountCents)
+      ? intent.targetAmountCents
+      : undefined;
+
+  let amountCents: number | undefined;
+  if (intent.amountCents != null) {
+    if (stated.includes(intent.amountCents)) {
+      const sameAsTarget = targetAmountCents != null && intent.amountCents === targetAmountCents;
+      const occurrences = stated.filter(value => value === intent.amountCents).length;
+      if (!sameAsTarget || occurrences > 1) {
+        amountCents = intent.amountCents;
+      }
+    } else if (stated.length === 1 && targetAmountCents == null) {
+      amountCents = stated[0];
+    }
+  }
+
+  return { amountCents, targetAmountCents };
+}
 
 function candidates(items: NamedItem[], id?: string, name?: string): NamedItem[] {
   if (id) {
@@ -61,14 +95,17 @@ function attachQueueMetadata<T extends { kind: string }>(
 @Injectable()
 export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TransactionChatService.name);
-  private readonly limits = new Map<string, { until: number; count: number }>();
-  private cleanupTimer: ReturnType<typeof setInterval>;
+  private readonly limits = new Map<string, RateBucket>();
+  private readonly dailyLimits = new Map<string, RateBucket>();
+  private readonly nonLlmLimits = new Map<string, RateBucket>();
+  private cleanupTimer?: ReturnType<typeof setInterval>;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly transactions: TransactionsService,
     private readonly extractor: ExpenseIntentExtractor,
     private readonly actions: ChatActionsService,
+    @Optional() private readonly auditLog?: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -79,12 +116,19 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
           this.limits.delete(userId);
         }
       }
+      for (const [userId, quota] of this.dailyLimits) {
+        if (quota.until <= now.getTime()) {
+          this.dailyLimits.delete(userId);
+        }
+      }
       this.removeExpired(now).catch(() => this.logger.warn('Expense proposal cleanup failed'));
     }, MINUTE).unref();
   }
 
   onModuleDestroy() {
-    clearInterval(this.cleanupTimer);
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+    }
   }
 
   removeExpired(now: Date) {
@@ -98,7 +142,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async prepare(userId: string, input: ChatMessageDto) {
+  async prepare(userId: string, input: ChatMessageDto, audit?: AuditRequestContext) {
     const message = input.message?.trim();
     if (input.stepProgress && input.stepProgress.current > input.stepProgress.total) {
       throw new BadRequestException('Invalid stepProgress bounds.');
@@ -113,82 +157,99 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     if (input.correction && (!input.draft || input.missingField || input.draft.kind === 'create_income')) {
       throw new BadRequestException('Supply the pending expense draft to correct.');
     }
-    if (input.deleteExpenseId) {
-      if (message || input.draft || input.missingField || input.queuedStep) {
-        throw new BadRequestException('Select the expense separately.');
-      }
-      const deletionReply = await prepareExpenseDeletion(
-        this.prisma,
-        userId,
-        input.timeZone,
-        { expenseId: input.deleteExpenseId },
-        new Date(Date.now() + PROPOSAL_TTL),
-      );
-      return attachQueueMetadata(deletionReply, undefined, input.stepProgress, input.remainingSteps);
+
+    // L6: Meter LLM/draft prepare paths separately from non-LLM queue/delete/cancel actions
+    // so queuedStep resumes still succeed when LLM message quota is exhausted.
+    const isNonLlmAction = Boolean(
+      input.deleteExpenseId || input.queuedStep || (message && CANCEL_PHRASE_RE.test(message)),
+    );
+    if (isNonLlmAction) {
+      this.consumeNonLlmQuota(userId, Date.now(), audit);
+    } else {
+      this.consumeQuota(userId, Date.now(), audit);
     }
 
-    if (message && CANCEL_PHRASE_RE.test(message)) {
-      return {
-        kind: 'notice' as const,
-        message: input.stepProgress && input.stepProgress.total > 1 ? 'Canceled remaining actions.' : 'Canceled.',
-      };
-    }
-
-    if (input.queuedStep) {
-      if (input.draft || input.missingField || input.correction) {
-        throw new BadRequestException('Do not combine queuedStep with draft clarifications.');
-      }
-      let stepToRun = input.queuedStep;
-      if (message) {
-        if (input.queuedStep.kind !== 'create_account') {
-          throw new BadRequestException('queuedStep only accepts a message when completing account details.');
+    try {
+      if (input.deleteExpenseId) {
+        if (message || input.draft || input.missingField || input.queuedStep) {
+          throw new BadRequestException('Select the expense separately.');
         }
-        stepToRun = mergeAccountReplyIntoQueuedStep(message, input.queuedStep);
+        const deletionReply = await prepareExpenseDeletion(
+          this.prisma,
+          userId,
+          input.timeZone,
+          { expenseId: input.deleteExpenseId },
+          new Date(Date.now() + PROPOSAL_TTL),
+        );
+        return attachQueueMetadata(deletionReply, undefined, input.stepProgress, input.remainingSteps);
       }
-      const stepReply = await this.prepareGroundedStep(userId, input.timeZone, stepToRun);
-      return attachQueueMetadata(stepReply, stepToRun, input.stepProgress, input.remainingSteps);
-    }
 
-    let draft: ChatDraft = { ...input.draft };
-    if (!message && !(input.draft && (draft.bankAccountId || draft.categoryId))) {
-      throw new BadRequestException('Enter a message or select an option.');
-    }
+      if (message && CANCEL_PHRASE_RE.test(message)) {
+        return {
+          kind: 'notice' as const,
+          message: input.stepProgress && input.stepProgress.total > 1 ? 'Canceled remaining actions.' : 'Canceled.',
+        };
+      }
 
-    if (message) {
-      this.consumeQuota(userId, Date.now());
-
-      const inActiveDraftOrQueue = Boolean(
-        input.missingField || input.correction || input.draft || (input.stepProgress && input.stepProgress.total > 1),
-      );
-      if (!inActiveDraftOrQueue) {
-        const plan = await this.interpretPlan(message, input.timeZone);
-        if (plan.kind === 'too_many_steps') {
-          return {
-            kind: 'notice' as const,
-            message: `You can combine at most ${MAX_COMBINED_STEPS} actions in one message. Split the request into smaller batches.`,
-          };
+      if (input.queuedStep) {
+        if (input.draft || input.missingField || input.correction) {
+          throw new BadRequestException('Do not combine queuedStep with draft clarifications.');
         }
-        if (plan.kind === 'multiple') {
-          const grounded = groundChatSteps(message, plan.steps);
-          if (grounded.kind === 'unsupported') {
-            return { kind: 'unsupported' as const, message: 'Try one request about your accounts, transactions, or dashboard.' };
+        let stepToRun = input.queuedStep;
+        if (message) {
+          if (input.queuedStep.kind !== 'create_account') {
+            throw new BadRequestException('queuedStep only accepts a message when completing account details.');
           }
-          const [firstStep, ...restSteps] = grounded.steps;
-          const progress: StepProgressDto = { current: 1, total: grounded.steps.length };
-          const firstReply = await this.prepareGroundedStep(userId, input.timeZone, firstStep);
-          return attachQueueMetadata(firstReply, firstStep, progress, restSteps);
+          stepToRun = mergeAccountReplyIntoQueuedStep(message, input.queuedStep);
         }
-        const singleReply = await this.prepareSingleMessageIntent(userId, input, message, draft, plan.step);
-        return attachQueueMetadata(singleReply, undefined, input.stepProgress, input.remainingSteps);
+        const stepReply = await this.prepareGroundedStep(userId, input.timeZone, stepToRun);
+        return attachQueueMetadata(stepReply, stepToRun, input.stepProgress, input.remainingSteps);
       }
 
-      const intent = await this.interpret(message, input.timeZone, input.missingField, input.draft);
-      const reply = await this.prepareSingleMessageIntent(userId, input, message, draft, intent);
-      return attachQueueMetadata(reply, undefined, input.stepProgress, input.remainingSteps);
-    }
+      let draft: ChatDraft = { ...input.draft };
+      if (!message && !(input.draft && (draft.bankAccountId || draft.categoryId))) {
+        throw new BadRequestException('Enter a message or select an option.');
+      }
 
-    const draftReply = await this.resolveTransactionDraft(userId, input.timeZone, draft, Boolean(input.stepProgress && input.stepProgress.total > 1));
-    return attachQueueMetadata(draftReply, undefined, input.stepProgress, input.remainingSteps);
+      if (message) {
+        const inActiveDraftOrQueue = Boolean(
+          input.missingField || input.correction || input.draft || (input.stepProgress && input.stepProgress.total > 1),
+        );
+        if (!inActiveDraftOrQueue) {
+          const plan = await this.interpretPlan(message, input.timeZone);
+          if (plan.kind === 'too_many_steps') {
+            return {
+              kind: 'notice' as const,
+              message: `You can combine at most ${MAX_COMBINED_STEPS} actions in one message. Split the request into smaller batches.`,
+            };
+          }
+          if (plan.kind === 'multiple') {
+            const grounded = groundChatSteps(message, plan.steps);
+            if (grounded.kind === 'unsupported') {
+              return { kind: 'unsupported' as const, message: 'Try one request about your accounts, transactions, or dashboard.' };
+            }
+            const [firstStep, ...restSteps] = grounded.steps;
+            const progress: StepProgressDto = { current: 1, total: grounded.steps.length };
+            const firstReply = await this.prepareGroundedStep(userId, input.timeZone, firstStep);
+            return attachQueueMetadata(firstReply, firstStep, progress, restSteps);
+          }
+          const singleReply = await this.prepareSingleMessageIntent(userId, input, message, draft, plan.step);
+          return attachQueueMetadata(singleReply, undefined, input.stepProgress, input.remainingSteps);
+        }
+
+        const intent = await this.interpret(message, input.timeZone, input.missingField, input.draft);
+        const reply = await this.prepareSingleMessageIntent(userId, input, message, draft, intent);
+        return attachQueueMetadata(reply, undefined, input.stepProgress, input.remainingSteps);
+      }
+
+      const draftReply = await this.resolveTransactionDraft(userId, input.timeZone, draft, Boolean(input.stepProgress && input.stepProgress.total > 1));
+      return attachQueueMetadata(draftReply, undefined, input.stepProgress, input.remainingSteps);
+    } catch (error) {
+      if (error instanceof PendingProposalLimitException) {
+        this.recordChatRejection(userId, 'pending_proposals_limit', audit);
+      }
+      throw error;
+    }
   }
 
   private async prepareGroundedStep(userId: string, timeZone: string, step: QueuedChatStepDto) {
@@ -271,6 +332,14 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       }
       if (kind === 'update_account') {
         Object.assign(intent, accountChangesFromMessage(message, intent));
+      }
+      if (kind === 'update_transaction') {
+        const groundedAmounts = groundUpdateTransactionAmounts(message, intent);
+        intent.amountCents = groundedAmounts.amountCents;
+        intent.targetAmountCents = groundedAmounts.targetAmountCents;
+      }
+      if (kind === 'delete_income') {
+        intent.amountCents = amountCents;
       }
       return this.actions.prepare(userId, input.timeZone, intent, new Date(Date.now() + PROPOSAL_TTL));
     }
@@ -362,6 +431,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       }, new Date(Date.now() + PROPOSAL_TTL));
     }
 
+    await assertPendingProposalCap(this.prisma, userId, 1);
     const proposal = await this.prisma.expenseChatProposal.create({
       data: {
         userId, name, date, amountCents: draft.amountCents,
@@ -466,16 +536,66 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     return action.endsWith('_ACCOUNT') ? { action, bankAccountId: id } : { action, transactionId: id };
   }
 
-  private consumeQuota(userId: string, now: number) {
-    const quota = this.limits.get(userId);
-    if (!quota || quota.until <= now) {
-      this.limits.set(userId, { until: now + MINUTE, count: 1 });
-      return;
-    }
-    if (quota.count >= MESSAGES_PER_MINUTE) {
+  private consumeQuota(userId: string, now: number, audit?: AuditRequestContext) {
+    const messagesPerMinute = parsePositiveIntEnv(
+      process.env.EXPENSE_CHAT_MESSAGES_PER_MINUTE,
+      DEFAULT_MESSAGES_PER_MINUTE,
+    );
+    const minuteQuota = this.limits.get(userId);
+    const activeMinute = minuteQuota && minuteQuota.until > now ? minuteQuota : { until: now + MINUTE, count: 0 };
+    if (activeMinute.count >= messagesPerMinute) {
+      this.recordChatRejection(userId, 'rate_limited', audit);
       throw new HttpException('Message limit reached.', HttpStatus.TOO_MANY_REQUESTS);
     }
-    quota.count += 1;
+
+    const messagesPerDay = parsePositiveIntEnv(
+      process.env.EXPENSE_CHAT_MESSAGES_PER_DAY,
+      DEFAULT_MESSAGES_PER_DAY,
+    );
+    const dayQuota = this.dailyLimits.get(userId);
+    const activeDay = dayQuota && dayQuota.until > now ? dayQuota : { until: now + DAY, count: 0 };
+    if (activeDay.count >= messagesPerDay) {
+      this.recordChatRejection(userId, 'daily_quota', audit);
+      throw new HttpException('Daily chat message limit reached.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    activeMinute.count += 1;
+    activeDay.count += 1;
+    this.limits.set(userId, activeMinute);
+    this.dailyLimits.set(userId, activeDay);
+  }
+
+  private consumeNonLlmQuota(userId: string, now: number, audit?: AuditRequestContext) {
+    const actionsPerMinute = parsePositiveIntEnv(
+      process.env.EXPENSE_CHAT_NON_LLM_ACTIONS_PER_MINUTE,
+      DEFAULT_NON_LLM_ACTIONS_PER_MINUTE,
+    );
+    const minuteQuota = this.nonLlmLimits.get(userId);
+    const activeMinute = minuteQuota && minuteQuota.until > now ? minuteQuota : { until: now + MINUTE, count: 0 };
+    if (activeMinute.count >= actionsPerMinute) {
+      this.recordChatRejection(userId, 'rate_limited', audit);
+      throw new HttpException('Message limit reached.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    activeMinute.count += 1;
+    this.nonLlmLimits.set(userId, activeMinute);
+  }
+
+  private recordChatRejection(userId: string, reason: string, audit?: AuditRequestContext) {
+    if (!this.auditLog) return;
+    void this.auditLog
+      .record({
+        userId,
+        action: 'CHAT_MESSAGE_REJECTED',
+        outcome: 'FAILURE',
+        resourceType: 'chat_message',
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: {
+          reason,
+          route: '/transaction-chat/messages',
+        },
+      })
+      .catch(() => {});
   }
 
   private async interpret(message: string, timeZone: string, missingField?: ChatMessageDto['missingField'], draft?: ChatDraft) {

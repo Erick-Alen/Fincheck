@@ -510,4 +510,28 @@ describe('OAuth account linking, unlinking, and initial password', () => {
       .expect(200);
     expect(resetSigninRes.body.accessToken).toEqual(expect.any(String));
   });
+
+  it('serializes concurrent OAuth unlinks on a passwordless user to prevent lockout (L5)', async () => {
+    const { user, accessToken } = await createSignedInUser('parallel-unlink@gmail.com', null);
+
+    // createSignedInUser already seeds one Google OAuthAccount; add Microsoft so the user has exactly 2.
+    await prisma.oAuthAccount.create({
+      data: { userId: user.id, provider: 'microsoft', providerAccountId: 'ms-parallel-1' },
+    });
+
+    const [googleRes, msRes] = await Promise.all([
+      request(app.getHttpServer())
+        .delete('/users/me/connections/google')
+        .set('Authorization', `Bearer ${accessToken}`),
+      request(app.getHttpServer())
+        .delete('/users/me/connections/microsoft')
+        .set('Authorization', `Bearer ${accessToken}`),
+    ]);
+
+    const statuses = [googleRes.status, msRes.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 400]);
+
+    const remaining = await prisma.oAuthAccount.findMany({ where: { userId: user.id } });
+    expect(remaining).toHaveLength(1);
+  });
 });

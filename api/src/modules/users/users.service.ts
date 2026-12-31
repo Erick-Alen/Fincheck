@@ -390,10 +390,14 @@ export class UsersService implements OnModuleInit, OnModuleDestroy {
     }
 
     await this.prisma.$transaction(async tx => {
-      const user = await tx.user.findUnique({
-        where: { id: userId },
-        select: { id: true, password: true },
-      });
+      // L5: Serialize concurrent unlinks for the same user so two parallel requests
+      // cannot remove the last remaining sign-in methods under READ COMMITTED.
+      const lockedUsers = await tx.$queryRaw<{ id: string; password: string | null }[]>`
+        SELECT id, password FROM users
+        WHERE id = ${userId}::uuid
+        FOR UPDATE
+      `;
+      const user = lockedUsers[0];
       if (!user) {
         throw new NotFoundException('User not found.');
       }

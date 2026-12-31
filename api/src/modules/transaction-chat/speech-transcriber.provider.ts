@@ -1,14 +1,33 @@
 import { randomBytes } from 'node:crypto';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
-import { pcm16kToWav, SAMPLE_RATE } from './audio-clip';
+import { parsePositiveIntEnv, pcm16kToWav, SAMPLE_RATE } from './audio-clip';
 import { SpeechTranscriber, TranscribeAudioInput } from './speech-transcriber';
+
+export const DEFAULT_STT_TIMEOUT_MS = 20_000;
+
+export function getSttTimeoutMs(): number {
+  return parsePositiveIntEnv(process.env.EXPENSE_CHAT_STT_TIMEOUT_MS, DEFAULT_STT_TIMEOUT_MS);
+}
+
+function combineAbortSignals(signal: AbortSignal, timeoutMs: number): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const anyFn = (AbortSignal as typeof AbortSignal & { any?: (signals: AbortSignal[]) => AbortSignal }).any;
+  if (typeof anyFn === 'function') {
+    return anyFn([signal, timeoutSignal]);
+  }
+  return timeoutSignal;
+}
 
 export class WhisperCppSpeechTranscriber implements SpeechTranscriber {
   readonly enabled = true;
   readonly providerName = 'whisper-cpp';
 
-  constructor(private readonly url: URL, private readonly model: string) {}
+  constructor(
+    private readonly url: URL,
+    private readonly model: string,
+    private readonly timeoutMs: number = getSttTimeoutMs(),
+  ) {}
 
   async transcribe({ pcm16k, language, signal }: TranscribeAudioInput): Promise<string> {
     const wav = pcm16kToWav(pcm16k);
@@ -36,7 +55,7 @@ export class WhisperCppSpeechTranscriber implements SpeechTranscriber {
         headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}` },
         body,
         redirect: 'error',
-        signal,
+        signal: combineAbortSignals(signal, this.timeoutMs),
       });
       if (!response.ok) {
         throw new Error('Whisper transcription request failed');
@@ -106,7 +125,11 @@ export class SherpaOnnxSpeechTranscriber implements SpeechTranscriber {
   readonly enabled = true;
   readonly providerName = 'sherpa-onnx';
 
-  constructor(private readonly url: URL, private readonly model: string) {}
+  constructor(
+    private readonly url: URL,
+    private readonly model: string,
+    private readonly timeoutMs: number = getSttTimeoutMs(),
+  ) {}
 
   transcribe({ pcm16k, signal }: TranscribeAudioInput): Promise<string> {
     const sampleCount = Math.floor(pcm16k.length / 2);
@@ -132,7 +155,13 @@ export class SherpaOnnxSpeechTranscriber implements SpeechTranscriber {
         ? tls.connect({ host, port, servername: host })
         : net.connect({ host, port });
 
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
       const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
         binaryFrame.fill(0);
         signal.removeEventListener('abort', onAbort);
       };
@@ -151,6 +180,11 @@ export class SherpaOnnxSpeechTranscriber implements SpeechTranscriber {
         return;
       }
       signal.addEventListener('abort', onAbort, { once: true });
+
+      timer = setTimeout(() => {
+        fail(new Error('Sherpa transcription timed out'));
+      }, this.timeoutMs);
+      timer.unref?.();
 
       let upgraded = false;
       let incoming = Buffer.alloc(0);
