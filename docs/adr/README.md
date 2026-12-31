@@ -10,3 +10,4 @@
 | [ADR-0006](0006-refresh-token-rotation-and-csp.md) | Refresh token rotation, reuse detection, password session revocation, and split CSP | Accepted |
 | [ADR-0007](0007-append-only-audit-log.md) | Append-only Audit Log (`audit_logs`) | Accepted |
 | [ADR-0008](0008-chat-audio-dos-and-quota-hardening.md) | Transcription & Chat DoS, Quota, OAuth Unlink Lock, and Update Amount Grounding (PR 1.4) | Accepted |
+| [ADR-0009](0009-smtp-mailer-hardening.md) | SMTP Mailer Hardening, Production Outbox Guard, and Timing-Neutral Dispatch (PR 1.5) | Accepted |
