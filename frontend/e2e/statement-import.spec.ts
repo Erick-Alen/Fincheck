@@ -42,23 +42,25 @@ test.describe('Statement Import E2E', () => {
     const email = 'import-e2e@example.test';
     const password = 'Password123!';
     await page.goto('/register');
-    await page.getByPlaceholder('Name').fill('Import Tester');
-    await page.getByPlaceholder('Email').fill(email);
-    await page.getByPlaceholder('Password').fill(password);
+    await page.getByLabel('Name').fill('Import Tester');
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Create account' }).click();
 
-    await expect(page.getByPlaceholder('6-digit code')).toBeVisible();
+    await expect(page.getByLabel('6-digit verification code')).toBeVisible();
     const codeRes = await request.get(`${API_URL}/__e2e/last-code?email=${encodeURIComponent(email)}`);
     const { code } = (await codeRes.json()) as { code: string };
-    await page.getByPlaceholder('6-digit code').fill(code);
-    await page.getByRole('button', { name: /Verify/i }).click();
+    await page.getByLabel('6-digit verification code').fill(code);
+    await page.getByRole('button', { name: 'Verify email' }).click();
     await expect(page).toHaveURL(/\/$/);
 
     // 2. Create a Checking bank account via Fab
     await page.getByRole('button', { name: 'Create a transaction or account' }).click();
     await page.getByRole('menuitem', { name: 'New Account' }).click();
-    await page.getByPlaceholder('Account Name').fill('Main Checking');
-    await page.getByRole('button', { name: 'Create' }).click();
+    await page.getByLabel('Account name').fill('Main Checking');
+    await page.getByRole('button', { name: 'Color' }).click();
+    await page.getByRole('menuitem').first().click();
+    await page.getByRole('button', { name: 'Create account' }).click();
     await expect(page.getByText('Main Checking')).toBeVisible();
 
     // 3. Open Import statement from Fab and upload synthetic CSV
