@@ -151,8 +151,11 @@ describe('Append-only Audit Log (PR 1.3)', () => {
 
   it('never persists raw PII, secrets, tokens, codes, or raw IPs in audit_logs', async () => {
     const rawIp = '203.0.113.42';
+    const rawIpv6 = '2001:db8:85a3::8a2e:370:7334';
     const rawEmail = 'secret-user@example.com';
     const rawPassword = 'SuperSecretPassword!99';
+    const rawOpaqueToken = 'opaque_refresh_secret_token_9876543210abcdef';
+    const rawOtp = '654321';
     const fakeJwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.sigpart12345';
 
     await auditLog.record({
@@ -162,15 +165,15 @@ describe('Append-only Audit Log (PR 1.3)', () => {
       resourceType: 'auth',
       resourceId: `user-${rawEmail}`,
       clientIp: rawIp,
-      userAgent: `Mozilla/5.0 (${rawEmail}; ${rawIp}; ${fakeJwt}) ${'x'.repeat(200)}`,
+      userAgent: `Mozilla/5.0 (${rawEmail}; ${rawIp}; ${rawIpv6}; Bearer ${rawOpaqueToken}; otp=${rawOtp}; password=${rawPassword}; ${fakeJwt}) ${'x'.repeat(200)}`,
       metadata: {
-        reason: `denied for ${rawEmail} from ${rawIp} with ${fakeJwt}`,
+        reason: `denied for ${rawEmail} from ${rawIpv6} with ${rawOpaqueToken} otp=${rawOtp} password=${rawPassword} ${fakeJwt}`,
         email: rawEmail,
         password: rawPassword,
         token: 'raw-refresh-token-secret',
         accessToken: fakeJwt,
         code: '123456',
-        otp: '654321',
+        otp: rawOtp,
         cookie: 'fincheck_refresh_token=abc',
         ip: rawIp,
         name: 'Private Name',
@@ -178,6 +181,14 @@ describe('Append-only Audit Log (PR 1.3)', () => {
     });
 
     const directRow = await prisma.auditLog.findFirstOrThrow();
+    const serialized = JSON.stringify(directRow);
+    expect(serialized).not.toContain(rawIp);
+    expect(serialized).not.toContain(rawIpv6);
+    expect(serialized).not.toContain(rawEmail);
+    expect(serialized).not.toContain(rawPassword);
+    expect(serialized).not.toContain(rawOpaqueToken);
+    expect(serialized).not.toContain(rawOtp);
+    expect(serialized).not.toContain(fakeJwt);
     expect(directRow.ipHash).toBe(hashAuditIp(rawIp, process.env));
     expect(directRow.ipHash).toMatch(/^[a-f0-9]{64}$/);
     expect(directRow.userAgent).not.toBeNull();
@@ -193,7 +204,7 @@ describe('Append-only Audit Log (PR 1.3)', () => {
     expect(directSerialized).not.toContain('654321');
     expect(directSerialized).not.toContain('Private Name');
     expect(directRow.metadata).toEqual({
-      reason: 'denied for [REDACTED] from [REDACTED] with [REDACTED]',
+      reason: 'denied for [REDACTED] from [REDACTED] with [REDACTED] [REDACTED] [REDACTED] [REDACTED]',
     });
 
     // Full HTTP signup -> verify -> signin -> refresh -> password change -> deletion request
