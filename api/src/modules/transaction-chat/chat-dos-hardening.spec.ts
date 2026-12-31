@@ -332,11 +332,12 @@ describe('PR 1.4 — Transcription & Chat DoS + Quota Hardening (M4, L5, L6, L7)
       return { service, prisma, extractor, actions, auditRecord };
     }
 
-    it('applies per-user quota to draft-only, queuedStep, and deleteExpenseId prepare paths', async () => {
-      process.env.EXPENSE_CHAT_MESSAGES_PER_MINUTE = '3';
+    it('applies per-user quota to draft-only, queuedStep, and deleteExpenseId prepare paths without blocking queuedStep on LLM quota', async () => {
+      process.env.EXPENSE_CHAT_MESSAGES_PER_MINUTE = '1';
+      process.env.EXPENSE_CHAT_NON_LLM_ACTIONS_PER_MINUTE = '2';
       const { service, auditRecord } = createChatService();
 
-      // 1. Draft-only path (no message)
+      // 1. Draft-only path consumes the LLM/draft quota (1/1)
       await service.prepare('user-l6', {
         timeZone: 'America/Sao_Paulo',
         draft: {
@@ -348,19 +349,31 @@ describe('PR 1.4 — Transcription & Chat DoS + Quota Hardening (M4, L5, L6, L7)
         },
       });
 
-      // 2. queuedStep path
+      // Next draft-only call hits LLM quota -> 429
+      await expect(
+        service.prepare('user-l6', {
+          timeZone: 'America/Sao_Paulo',
+          draft: {
+            name: 'Café 2',
+            amountCents: 1200,
+            dateText: '2026-12-05',
+            bankAccountId: '11111111-1111-4111-8111-111111111111',
+            categoryId: '22222222-2222-4222-8222-222222222222',
+          },
+        }),
+      ).rejects.toMatchObject({ status: 429 });
+
+      // 2. queuedStep & deleteExpenseId still succeed via the non-LLM action bucket (1/2, 2/2)
       await service.prepare('user-l6', {
         timeZone: 'America/Sao_Paulo',
         queuedStep: { kind: 'list_accounts' },
       });
-
-      // 3. deleteExpenseId path
       await service.prepare('user-l6', {
         timeZone: 'America/Sao_Paulo',
         deleteExpenseId: '44444444-4444-4444-8444-444444444444',
       });
 
-      // 4. Next call on ANY path must fail with 429
+      // 3. Exceeding the non-LLM action bucket also fails with 429
       await expect(
         service.prepare('user-l6', {
           timeZone: 'America/Sao_Paulo',

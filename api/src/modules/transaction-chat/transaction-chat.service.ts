@@ -34,6 +34,7 @@ const PROPOSAL_TTL = 15 * MINUTE;
 const RECEIPT_TTL = 24 * 60 * MINUTE;
 const DEFAULT_MESSAGES_PER_MINUTE = 10;
 const DEFAULT_MESSAGES_PER_DAY = 200;
+const DEFAULT_NON_LLM_ACTIONS_PER_MINUTE = 30;
 const CANCEL_PHRASE_RE = /^(?:cancel|cancelar|desistir|esquecer|deixa\s+pra\s+l[áa]|n[ãa]o\s+quero\s+mais)[.!]?$/i;
 const itemFields = { id: true, name: true } as const;
 
@@ -96,6 +97,7 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TransactionChatService.name);
   private readonly limits = new Map<string, RateBucket>();
   private readonly dailyLimits = new Map<string, RateBucket>();
+  private readonly nonLlmLimits = new Map<string, RateBucket>();
   private cleanupTimer?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -156,8 +158,16 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Supply the pending expense draft to correct.');
     }
 
-    // L6: Meter every prepare path (deleteExpenseId, queuedStep, draft-only, cancel, and message).
-    this.consumeQuota(userId, Date.now(), audit);
+    // L6: Meter LLM/draft prepare paths separately from non-LLM queue/delete/cancel actions
+    // so queuedStep resumes still succeed when LLM message quota is exhausted.
+    const isNonLlmAction = Boolean(
+      input.deleteExpenseId || input.queuedStep || (message && CANCEL_PHRASE_RE.test(message)),
+    );
+    if (isNonLlmAction) {
+      this.consumeNonLlmQuota(userId, Date.now(), audit);
+    } else {
+      this.consumeQuota(userId, Date.now(), audit);
+    }
 
     try {
       if (input.deleteExpenseId) {
@@ -553,6 +563,21 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
     activeDay.count += 1;
     this.limits.set(userId, activeMinute);
     this.dailyLimits.set(userId, activeDay);
+  }
+
+  private consumeNonLlmQuota(userId: string, now: number, audit?: AuditRequestContext) {
+    const actionsPerMinute = parsePositiveIntEnv(
+      process.env.EXPENSE_CHAT_NON_LLM_ACTIONS_PER_MINUTE,
+      DEFAULT_NON_LLM_ACTIONS_PER_MINUTE,
+    );
+    const minuteQuota = this.nonLlmLimits.get(userId);
+    const activeMinute = minuteQuota && minuteQuota.until > now ? minuteQuota : { until: now + MINUTE, count: 0 };
+    if (activeMinute.count >= actionsPerMinute) {
+      this.recordChatRejection(userId, 'rate_limited', audit);
+      throw new HttpException('Message limit reached.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    activeMinute.count += 1;
+    this.nonLlmLimits.set(userId, activeMinute);
   }
 
   private recordChatRejection(userId: string, reason: string, audit?: AuditRequestContext) {
