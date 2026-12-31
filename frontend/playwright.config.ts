@@ -44,6 +44,8 @@ export default defineConfig({
         ...process.env,
         DATABASE_URL: e2eDbUrl,
         JWT_SECRET: process.env.JWT_SECRET || 'fincheck-e2e-secret',
+        STATEMENT_IMPORT_QUEUE_MODE: 'inline',
+        STATEMENT_IMPORT_LLM: 'off',
         E2E_API_PORT: String(apiPort),
         E2E_WEB_PORT: String(webPort),
       },

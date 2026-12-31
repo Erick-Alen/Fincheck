@@ -20,4 +20,5 @@ export const QUERY_KEYS = {
   USERS_ME: ['users', 'me'],
   ANALYTICS: ['analytics'],
   BUDGETS: ['budgets'],
+  STATEMENT_IMPORTS: ['statementImports'],
 }

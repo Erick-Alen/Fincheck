@@ -10,6 +10,7 @@ import { RolesGuard } from './modules/auth/roles.guard';
 import { BankAccountsModule } from './modules/bank-accounts/bank-accounts.module';
 import { CategoriesModule } from './modules/categories/categories.module';
 import { HealthModule } from './modules/health/health.module';
+import { StatementImportsModule } from './modules/statement-imports/statement-imports.module';
 import { TransactionChatModule } from './modules/transaction-chat/transaction-chat.module';
 import { TransactionsModule } from './modules/transactions/transactions.module';
 import { UsersModule } from './modules/users/users.module';
@@ -44,6 +45,7 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
     BankAccountsModule,
     TransactionsModule,
     AnalyticsModule,
+    StatementImportsModule,
     TransactionChatModule,
     HealthModule,
   ],

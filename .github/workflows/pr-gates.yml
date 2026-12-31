@@ -30,6 +30,8 @@ jobs:
       DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
       TEST_DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
       JWT_SECRET: fincheck-ci-jwt-secret
+      STATEMENT_IMPORT_QUEUE_MODE: inline
+      STATEMENT_IMPORT_LLM: off
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,6 +93,8 @@ jobs:
       DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
       TEST_DATABASE_URL: postgresql://fincheck:fincheck@127.0.0.1:5432/fincheck?schema=expense_chat_test
       JWT_SECRET: fincheck-ci-jwt-secret
+      STATEMENT_IMPORT_QUEUE_MODE: inline
+      STATEMENT_IMPORT_LLM: off
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

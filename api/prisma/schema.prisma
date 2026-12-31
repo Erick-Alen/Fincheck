@@ -40,6 +40,7 @@ model User {
   refreshTokens RefreshToken[]
   auditLogs AuditLog[]
   categoryBudgets CategoryBudget[]
+  statementImportBatches StatementImportBatch[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -62,6 +63,7 @@ model BankAccount {
   type           BankAccountType
   color          String
   transactions   Transaction[]
+  statementImportBatches StatementImportBatch[]
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -88,6 +90,7 @@ model Category {
   type         TransactionType
   transactions Transaction[]
   budgets      CategoryBudget[]
+  statementImportItems StatementImportItem[]
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -107,6 +110,7 @@ model Transaction {
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
   category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  statementImportItem StatementImportItem?
 
   @@index([userId, date])
   @@map("transactions")
@@ -268,4 +272,89 @@ model AuditLog {
   @@index([action, createdAt])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+enum StatementImportFormat {
+  CSV
+  OFX
+
+  @@map("statement_import_format")
+}
+
+enum StatementImportStatus {
+  PENDING
+  PROCESSING
+  READY_FOR_REVIEW
+  COMMITTED
+  FAILED
+
+  @@map("statement_import_status")
+}
+
+enum StatementImportSuggestionSource {
+  KEYWORD
+  MODEL
+  MANUAL
+  NONE
+
+  @@map("statement_import_suggestion_source")
+}
+
+model StatementImportBatch {
+  id              String                @id @default(uuid()) @db.Uuid
+  userId          String                @map("user_id") @db.Uuid
+  bankAccountId   String                @map("bank_account_id") @db.Uuid
+  fileHash        String                @map("file_hash")
+  format          StatementImportFormat
+  timeZone        String                @map("time_zone")
+  sourceBytes     Bytes?                @map("source_bytes")
+  status          StatementImportStatus @default(PENDING)
+  revision        Int                   @default(0)
+  totalRows       Int                   @default(0) @map("total_rows")
+  duplicateCount  Int                   @default(0) @map("duplicate_count")
+  skippedCount    Int                   @default(0) @map("skipped_count")
+  unresolvedCount Int                   @default(0) @map("unresolved_count")
+  importedCount   Int                   @default(0) @map("imported_count")
+  errorMessage    String?               @map("error_message")
+  attempts        Int                   @default(0)
+  leaseToken      String?               @map("lease_token") @db.Uuid
+  leaseUntil      DateTime?             @map("lease_until")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
+
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccount BankAccount           @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  items       StatementImportItem[]
+
+  @@unique([id, userId, bankAccountId])
+  @@index([status, createdAt])
+  @@index([userId, createdAt, id])
+  @@map("statement_import_batches")
+}
+
+model StatementImportItem {
+  id                String                          @id @default(uuid()) @db.Uuid
+  batchId           String                          @map("batch_id") @db.Uuid
+  userId            String                          @map("user_id") @db.Uuid
+  bankAccountId     String                          @map("bank_account_id") @db.Uuid
+  rowNumber         Int                             @map("row_number")
+  day               String
+  signedAmountCents Int                             @map("signed_amount_cents")
+  sourceHash        String                          @map("source_hash")
+  importFingerprint String?                         @map("import_fingerprint")
+  name              String
+  type              TransactionType
+  categoryId        String?                         @map("category_id") @db.Uuid
+  suggestionSource  StatementImportSuggestionSource @default(NONE) @map("suggestion_source")
+  skip              Boolean                         @default(false)
+  duplicate         Boolean                         @default(false)
+  transactionId     String?                         @unique @map("transaction_id") @db.Uuid
+
+  batch       StatementImportBatch @relation(fields: [batchId, userId, bankAccountId], references: [id, userId, bankAccountId], onDelete: Cascade)
+  category    Category?            @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  transaction Transaction?         @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@unique([batchId, rowNumber])
+  @@unique([userId, bankAccountId, importFingerprint])
+  @@map("statement_import_items")
 }

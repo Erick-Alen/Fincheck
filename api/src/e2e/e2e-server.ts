@@ -43,6 +43,8 @@ const E2E_OAUTH_PROFILES: Record<string, OAuthProfile> = {
 
 async function bootstrap() {
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'fincheck-e2e-secret';
+  process.env.STATEMENT_IMPORT_QUEUE_MODE = process.env.STATEMENT_IMPORT_QUEUE_MODE || 'inline';
+  process.env.STATEMENT_IMPORT_LLM = process.env.STATEMENT_IMPORT_LLM || 'off';
   process.env.OAUTH_GOOGLE_CLIENT_ID = 'e2e-google-client-id';
   process.env.OAUTH_GOOGLE_CLIENT_SECRET = 'e2e-google-client-secret';
   process.env.OAUTH_MICROSOFT_CLIENT_ID = 'e2e-ms-client-id';
@@ -101,6 +103,8 @@ async function bootstrap() {
     await prisma.emailOtpCode.deleteMany();
     await prisma.passwordResetCode.deleteMany();
     await prisma.accountDeletionCode.deleteMany();
+    await prisma.statementImportItem.deleteMany();
+    await prisma.statementImportBatch.deleteMany();
     await prisma.transaction.deleteMany();
     await prisma.category.deleteMany();
     await prisma.bankAccount.deleteMany();
