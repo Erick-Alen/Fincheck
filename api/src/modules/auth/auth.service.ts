@@ -16,6 +16,8 @@ import * as crypto from 'node:crypto';
 import { env } from 'src/shared/config/env';
 import { PrismaService } from 'src/shared/database/prisma.service';
 import { UsersRepository } from 'src/shared/database/repositories/users.repositories';
+import type { AuditRequestContext } from 'src/shared/http/request-context';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { defaultCategories } from '../categories/default-categories';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { OAuthCallbackDto } from './dto/oauth-callback.dto';
@@ -108,6 +110,7 @@ export class AuthService {
     private readonly mailer: PasswordResetMailer,
     private readonly oauthProviders: OAuthProviderRegistry,
     private readonly refreshTokens: RefreshTokenService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   private assertNotPurged(deletedAt: Date | null, scheduledPurgeAt: Date | null) {
@@ -120,59 +123,110 @@ export class AuthService {
     }
   }
 
-  async signin(signInDto: SigninDto) {
+  async signin(signInDto: SigninDto, audit?: AuditRequestContext) {
     const { email, password } = signInDto;
     const user = await this.usersRepo.findUnique({
       where: { email },
     });
     if (!user || !user.password) {
+      await this.auditLog.record({
+        userId: user?.id ?? null,
+        action: 'AUTH_SIGNIN_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'invalid_credentials' },
+      });
       throw new UnauthorizedException('Invalid Credentials');
     }
     const matchPassword = await compare(password, user.password);
     if (!matchPassword) {
+      await this.auditLog.record({
+        userId: user.id,
+        action: 'AUTH_SIGNIN_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'invalid_credentials' },
+      });
       throw new UnauthorizedException('Invalid Credentials');
     }
-    return this.prisma.$transaction(async tx => {
-      const rows = await tx.$queryRaw<
-        Array<{
-          id: string;
-          token_version: number;
-          role: UserRole;
-          deleted_at: Date | null;
-          scheduled_purge_at: Date | null;
-          email_verified_at: Date | null;
-        }>
-      >`
-        SELECT id, token_version, role, deleted_at, scheduled_purge_at, email_verified_at
-        FROM users
-        WHERE id = ${user.id}::uuid
-        FOR UPDATE
-      `;
-      const lockedUser = rows[0];
-      if (!lockedUser || lockedUser.token_version !== user.tokenVersion) {
-        throw new UnauthorizedException('Invalid Credentials');
-      }
-      this.assertNotPurged(lockedUser.deleted_at, lockedUser.scheduled_purge_at);
-      if (lockedUser.email_verified_at === null) {
-        this.logger.warn(JSON.stringify({ event: 'signin_rejected_unverified', userId: lockedUser.id }));
-        throw new ForbiddenException({
-          code: 'EMAIL_NOT_VERIFIED',
-          message: 'Verify your email to continue.',
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            token_version: number;
+            role: UserRole;
+            deleted_at: Date | null;
+            scheduled_purge_at: Date | null;
+            email_verified_at: Date | null;
+          }>
+        >`
+          SELECT id, token_version, role, deleted_at, scheduled_purge_at, email_verified_at
+          FROM users
+          WHERE id = ${user.id}::uuid
+          FOR UPDATE
+        `;
+        const lockedUser = rows[0];
+        if (!lockedUser || lockedUser.token_version !== user.tokenVersion) {
+          throw new UnauthorizedException('Invalid Credentials');
+        }
+        this.assertNotPurged(lockedUser.deleted_at, lockedUser.scheduled_purge_at);
+        if (lockedUser.email_verified_at === null) {
+          this.logger.warn(JSON.stringify({ event: 'signin_rejected_unverified', userId: lockedUser.id }));
+          throw new ForbiddenException({
+            code: 'EMAIL_NOT_VERIFIED',
+            message: 'Verify your email to continue.',
+          });
+        }
+        const session = await this.refreshTokens.issueSession(
+          {
+            userId: lockedUser.id,
+            tokenVersion: lockedUser.token_version,
+            role: lockedUser.role,
+            via: 'signin',
+          },
+          tx,
+        );
+        await this.auditLog.record(
+          {
+            userId: lockedUser.id,
+            action: 'AUTH_SIGNIN_SUCCESS',
+            outcome: 'SUCCESS',
+            resourceType: 'session',
+            resourceId: session.familyId,
+            clientIp: audit?.clientIp,
+            userAgent: audit?.userAgent,
+            metadata: { via: 'signin', familyId: session.familyId },
+          },
+          tx,
+        );
+        return session;
+      });
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        const response = err.getResponse();
+        const code = typeof response === 'object' && response !== null && 'code' in response
+          ? String((response as { code?: unknown }).code)
+          : 'forbidden';
+        await this.auditLog.record({
+          userId: user.id,
+          action: 'AUTH_SIGNIN_FAILED',
+          outcome: 'FAILURE',
+          resourceType: 'auth',
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { reason: code.toLowerCase() },
         });
       }
-      return this.refreshTokens.issueSession(
-        {
-          userId: lockedUser.id,
-          tokenVersion: lockedUser.token_version,
-          role: lockedUser.role,
-          via: 'signin',
-        },
-        tx,
-      );
-    });
+      throw err;
+    }
   }
 
-  async signup(signUpDto: SignUpDto, clientIp = 'unknown') {
+  async signup(signUpDto: SignUpDto, clientIp = 'unknown', audit?: AuditRequestContext) {
     const startedAt = Date.now();
     const { email, name, password } = signUpDto;
     this.enforceRateLimit(this.otpRequestBuckets, FORGOT_MAX_PER_WINDOW, email, clientIp, startedAt);
@@ -182,6 +236,14 @@ export class AuthService {
       select: { id: true },
     });
     if (emailTaken) {
+      await this.auditLog.record({
+        action: 'AUTH_SIGNUP',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'email_taken' },
+      });
       throw new ConflictException('Email already in use');
     }
     const hashedPassword = await hash(password, 12);
@@ -245,10 +307,21 @@ export class AuthService {
       }),
     );
 
+    await this.auditLog.record({
+      userId: user.id,
+      action: 'AUTH_SIGNUP',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: user.id,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+      metadata: { delivered },
+    });
+
     return { verificationRequired: true as const };
   }
 
-  async verifyEmail(dto: VerifyEmailDto, clientIp: string) {
+  async verifyEmail(dto: VerifyEmailDto, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(this.otpVerifyBuckets, RESET_MAX_PER_WINDOW, dto.email, clientIp, startedAt);
 
@@ -322,6 +395,14 @@ export class AuthService {
 
     if (!verifiedUser) {
       this.logger.warn(JSON.stringify({ event: 'email_verification_rejected', elapsedMs: Date.now() - startedAt }));
+      await this.auditLog.record({
+        action: 'AUTH_EMAIL_VERIFIED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'invalid_code' },
+      });
       throw new BadRequestException(INVALID_VERIFICATION_CODE_MESSAGE);
     }
 
@@ -333,6 +414,17 @@ export class AuthService {
       }),
     );
 
+    await this.auditLog.record({
+      userId: verifiedUser.id,
+      action: 'AUTH_EMAIL_VERIFIED',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: verifiedUser.id,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+      metadata: { via: 'verify_email' },
+    });
+
     return this.refreshTokens.issueSession({
       userId: verifiedUser.id,
       tokenVersion: verifiedUser.tokenVersion,
@@ -341,7 +433,7 @@ export class AuthService {
     });
   }
 
-  async forgotPassword(dto: ForgotPasswordDto, clientIp: string) {
+  async forgotPassword(dto: ForgotPasswordDto, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(this.forgotBuckets, FORGOT_MAX_PER_WINDOW, dto.email, clientIp, startedAt);
 
@@ -352,6 +444,14 @@ export class AuthService {
 
     if (!user) {
       this.logger.log(JSON.stringify({ event: 'password_reset_requested', matched: false, elapsedMs: Date.now() - startedAt }));
+      await this.auditLog.record({
+        action: 'AUTH_PASSWORD_RESET_REQUESTED',
+        outcome: 'SUCCESS',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { matched: false },
+      });
       return { message: NEUTRAL_FORGOT_MESSAGE };
     }
 
@@ -392,10 +492,20 @@ export class AuthService {
     }
 
     this.logger.log(JSON.stringify({ event: 'password_reset_requested', matched: true, userId: user.id, elapsedMs: Date.now() - startedAt }));
+    await this.auditLog.record({
+      userId: user.id,
+      action: 'AUTH_PASSWORD_RESET_REQUESTED',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: user.id,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+      metadata: { matched: true },
+    });
     return { message: NEUTRAL_FORGOT_MESSAGE };
   }
 
-  async resetPassword(dto: ResetPasswordDto, clientIp: string) {
+  async resetPassword(dto: ResetPasswordDto, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(this.resetBuckets, RESET_MAX_PER_WINDOW, dto.email, clientIp, startedAt);
 
@@ -462,16 +572,61 @@ export class AuthService {
         },
       });
       await this.refreshTokens.revokeAllForUser(user.id, tx, now);
-      return { status: 'updated' as const, userId: user.id, newlyVerified: user.emailVerifiedAt === null };
+      const newlyVerified = user.emailVerifiedAt === null;
+      await this.auditLog.record(
+        {
+          userId: user.id,
+          action: 'AUTH_PASSWORD_RESET_COMPLETED',
+          outcome: 'SUCCESS',
+          resourceType: 'user',
+          resourceId: user.id,
+          clientIp: audit?.clientIp ?? clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { newlyVerified },
+        },
+        tx,
+      );
+      if (newlyVerified) {
+        await this.auditLog.record(
+          {
+            userId: user.id,
+            action: 'AUTH_EMAIL_VERIFIED',
+            outcome: 'SUCCESS',
+            resourceType: 'user',
+            resourceId: user.id,
+            clientIp: audit?.clientIp ?? clientIp,
+            userAgent: audit?.userAgent,
+            metadata: { via: 'reset_password' },
+          },
+          tx,
+        );
+      }
+      return { status: 'updated' as const, userId: user.id, newlyVerified };
     });
 
     if (outcome.status === 'same_password') {
       this.logger.warn(JSON.stringify({ event: 'password_reset_rejected', reason: 'same_password', elapsedMs: Date.now() - startedAt }));
+      await this.auditLog.record({
+        action: 'AUTH_PASSWORD_RESET_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'same_password' },
+      });
       throw new BadRequestException('New password must be different from your current password.');
     }
 
     if (outcome.status !== 'updated') {
       this.logger.warn(JSON.stringify({ event: 'password_reset_rejected', elapsedMs: Date.now() - startedAt }));
+      await this.auditLog.record({
+        action: 'AUTH_PASSWORD_RESET_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'invalid_code' },
+      });
       throw new BadRequestException(INVALID_CODE_MESSAGE);
     }
 
@@ -579,7 +734,13 @@ export class AuthService {
     };
   }
 
-  async completeOAuthLink(userId: string, provider: string, dto: OAuthCallbackDto, nonce?: string) {
+  async completeOAuthLink(
+    userId: string,
+    provider: string,
+    dto: OAuthCallbackDto,
+    nonce?: string,
+    audit?: AuditRequestContext,
+  ) {
     const adapter = this.oauthProviders.get(provider);
     if (!adapter) {
       throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
@@ -664,11 +825,34 @@ export class AuthService {
           providerAccountId: profile.providerAccountId,
         },
       });
+      await this.auditLog.record(
+        {
+          userId,
+          action: 'AUTH_OAUTH_LINKED',
+          outcome: 'SUCCESS',
+          resourceType: 'oauth_account',
+          resourceId: adapter.provider,
+          clientIp: audit?.clientIp,
+          userAgent: audit?.userAgent,
+          metadata: { provider: adapter.provider },
+        },
+        tx,
+      );
       return 'linked' as const;
     });
 
     if (outcome === 'conflict') {
       this.logger.warn(JSON.stringify({ event: 'oauth_account_link_conflict', provider: adapter.provider, userId }));
+      await this.auditLog.record({
+        userId,
+        action: 'AUTH_OAUTH_LINKED',
+        outcome: 'FAILURE',
+        resourceType: 'oauth_account',
+        resourceId: adapter.provider,
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { provider: adapter.provider, reason: 'conflict' },
+      });
       throw new ConflictException(`This ${adapter.provider} account is already linked to another Fincheck user.`);
     }
 
@@ -676,7 +860,12 @@ export class AuthService {
     return { linked: true, provider: adapter.provider };
   }
 
-  async completeOAuth(provider: string, dto: OAuthCallbackDto, nonce?: string) {
+  async completeOAuth(
+    provider: string,
+    dto: OAuthCallbackDto,
+    nonce?: string,
+    audit?: AuditRequestContext,
+  ) {
     const adapter = this.oauthProviders.get(provider);
     if (!adapter) {
       throw new BadRequestException(`Unsupported OAuth provider: ${provider}`);
@@ -800,6 +989,15 @@ export class AuthService {
     }
 
     if (result.kind === 'unverified_email') {
+      await this.auditLog.record({
+        action: 'AUTH_OAUTH_LOGIN_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'oauth_account',
+        resourceId: adapter.provider,
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { provider: adapter.provider, reason: 'unverified_email' },
+      });
       throw new BadRequestException('Verified email is required for social sign-in.');
     }
 
@@ -810,6 +1008,15 @@ export class AuthService {
           provider: adapter.provider,
         }),
       );
+      await this.auditLog.record({
+        action: 'AUTH_OAUTH_LOGIN_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'oauth_account',
+        resourceId: adapter.provider,
+        clientIp: audit?.clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { provider: adapter.provider, reason: 'existing_account' },
+      });
       throw new ConflictException({
         code: 'OAUTH_ACCOUNT_EXISTS',
         message: `An account with this email already exists. Sign in with your password or an email code, then connect ${providerDisplayName(adapter.provider)} from Connected accounts.`,
@@ -826,15 +1033,31 @@ export class AuthService {
         createdUser: result.createdUser,
       }),
     );
-    return this.refreshTokens.issueSession({
+    const session = await this.refreshTokens.issueSession({
       userId: result.user.id,
       tokenVersion: result.user.tokenVersion,
       role: result.user.role,
       via: 'oauth',
     });
+    await this.auditLog.record({
+      userId: result.user.id,
+      action: 'AUTH_OAUTH_LOGIN_COMPLETED',
+      outcome: 'SUCCESS',
+      resourceType: 'oauth_account',
+      resourceId: adapter.provider,
+      clientIp: audit?.clientIp,
+      userAgent: audit?.userAgent,
+      metadata: {
+        provider: adapter.provider,
+        createdUser: result.createdUser,
+        linkedExisting: false,
+        familyId: session.familyId,
+      },
+    });
+    return session;
   }
 
-  async requestEmailOtp(dto: OtpRequestDto, clientIp: string) {
+  async requestEmailOtp(dto: OtpRequestDto, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(this.otpRequestBuckets, FORGOT_MAX_PER_WINDOW, dto.email, clientIp, startedAt);
 
@@ -845,6 +1068,14 @@ export class AuthService {
 
     if (!user) {
       this.logger.log(JSON.stringify({ event: 'otp_requested', matched: false, elapsedMs: Date.now() - startedAt }));
+      await this.auditLog.record({
+        action: 'AUTH_OTP_REQUESTED',
+        outcome: 'SUCCESS',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { matched: false },
+      });
       return { message: NEUTRAL_OTP_MESSAGE };
     }
 
@@ -885,10 +1116,20 @@ export class AuthService {
     }
 
     this.logger.log(JSON.stringify({ event: 'otp_requested', matched: true, userId: user.id, elapsedMs: Date.now() - startedAt }));
+    await this.auditLog.record({
+      userId: user.id,
+      action: 'AUTH_OTP_REQUESTED',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: user.id,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+      metadata: { matched: true },
+    });
     return { message: NEUTRAL_OTP_MESSAGE };
   }
 
-  async verifyEmailOtp(dto: OtpVerifyDto, clientIp: string) {
+  async verifyEmailOtp(dto: OtpVerifyDto, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(this.otpVerifyBuckets, RESET_MAX_PER_WINDOW, dto.email, clientIp, startedAt);
 
@@ -944,20 +1185,39 @@ export class AuthService {
 
     if (!verifiedUser) {
       this.logger.warn(JSON.stringify({ event: 'otp_rejected', elapsedMs: Date.now() - startedAt }));
+      await this.auditLog.record({
+        action: 'AUTH_OTP_FAILED',
+        outcome: 'FAILURE',
+        resourceType: 'auth',
+        clientIp: audit?.clientIp ?? clientIp,
+        userAgent: audit?.userAgent,
+        metadata: { reason: 'invalid_code' },
+      });
       throw new BadRequestException(INVALID_OTP_MESSAGE);
     }
     this.assertNotPurged(verifiedUser.deletedAt, verifiedUser.scheduledPurgeAt);
 
     this.logger.log(JSON.stringify({ event: 'otp_verified', userId: verifiedUser.id, elapsedMs: Date.now() - startedAt }));
-    return this.refreshTokens.issueSession({
+    const session = await this.refreshTokens.issueSession({
       userId: verifiedUser.id,
       tokenVersion: verifiedUser.tokenVersion,
       role: verifiedUser.role,
       via: 'otp',
     });
+    await this.auditLog.record({
+      userId: verifiedUser.id,
+      action: 'AUTH_OTP_VERIFIED',
+      outcome: 'SUCCESS',
+      resourceType: 'session',
+      resourceId: session.familyId,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+      metadata: { via: 'otp', familyId: session.familyId },
+    });
+    return session;
   }
 
-  async reactivateAccount(dto: ReactivateAccountDto, clientIp: string) {
+  async reactivateAccount(dto: ReactivateAccountDto, clientIp: string, audit?: AuditRequestContext) {
     const startedAt = Date.now();
     this.enforceRateLimit(this.otpVerifyBuckets, RESET_MAX_PER_WINDOW, dto.email, clientIp, startedAt);
 
@@ -1024,6 +1284,16 @@ export class AuthService {
     }
 
     this.logger.log(JSON.stringify({ event: 'account_reactivated', userId: reactivated.id }));
+    await this.auditLog.record({
+      userId: reactivated.id,
+      action: 'USER_ACCOUNT_REACTIVATED',
+      outcome: 'SUCCESS',
+      resourceType: 'user',
+      resourceId: reactivated.id,
+      clientIp: audit?.clientIp ?? clientIp,
+      userAgent: audit?.userAgent,
+      metadata: { via: 'otp' },
+    });
     return this.refreshTokens.issueSession({
       userId: reactivated.id,
       tokenVersion: reactivated.tokenVersion,
@@ -1032,12 +1302,12 @@ export class AuthService {
     });
   }
 
-  refresh(rawToken: string | undefined) {
-    return this.refreshTokens.rotateRefreshToken(rawToken);
+  refresh(rawToken: string | undefined, audit?: AuditRequestContext) {
+    return this.refreshTokens.rotateRefreshToken(rawToken, audit);
   }
 
-  signout(rawToken: string | undefined) {
-    return this.refreshTokens.revokeFamilyByRawToken(rawToken);
+  signout(rawToken: string | undefined, audit?: AuditRequestContext) {
+    return this.refreshTokens.revokeFamilyByRawToken(rawToken, audit);
   }
 
   private logOAuthStateRejected(

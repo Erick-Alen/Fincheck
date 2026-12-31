@@ -105,6 +105,7 @@ async function bootstrap() {
     await prisma.category.deleteMany();
     await prisma.bankAccount.deleteMany();
     await prisma.user.deleteMany();
+    await prisma.$executeRawUnsafe('TRUNCATE TABLE "audit_logs"');
     res.json({ ok: true });
   });
 

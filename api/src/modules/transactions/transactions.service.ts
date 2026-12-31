@@ -10,6 +10,7 @@ import { ValidateTransactionOwnershipService } from './validate-transaction-owne
 import { filter } from 'rxjs';
 import { TransactionType } from './entities/Transaction';
 import { categoryLabel } from '../categories/default-categories';
+import { AuditLogService } from '../audit-log/audit-log.service';
 
 @Injectable()
 export class TransactionsService {
@@ -17,16 +18,29 @@ export class TransactionsService {
     private readonly transactionsRepo: TransactionsRepository,
     private readonly validateBankAccountOwnershipService: ValidateBankAccountOwnershipService,
     private readonly validateCategoryOwnershipService: ValidateCategoryOwnershipService,
-    private readonly validateTransactionOwnershipService: ValidateTransactionOwnershipService
+    private readonly validateTransactionOwnershipService: ValidateTransactionOwnershipService,
+    private readonly auditLog: AuditLogService,
   ) { }
   async create(userId: string, createTransactionDto: CreateTransactionDto, database?: Prisma.TransactionClient) {
     const { bankAccountId, categoryId, name, value, type, date } = createTransactionDto
     await this.validateEntitiesOwnership({ userId, bankAccountId, categoryId, database })
-    return this.transactionsRepo.create({
+    const created = await this.transactionsRepo.create({
       data: {
         userId, bankAccountId, categoryId, name, value, type, date
       }
-    }, database)
+    }, database);
+    await this.auditLog.record(
+      {
+        userId,
+        action: 'TRANSACTION_CREATED',
+        outcome: 'SUCCESS',
+        resourceType: 'transaction',
+        resourceId: created.id,
+        metadata: { transactionType: created.type },
+      },
+      database,
+    );
+    return created;
   }
 
   async findAllByUserId(userId: string, filters: { month: number, year: number, bankAccountId?: string, type: TransactionType, timeZone?: string }) {
@@ -71,7 +85,7 @@ export class TransactionsService {
     updateTransactionDto: UpdateTransactionDto, database?: Prisma.TransactionClient) {
     const { bankAccountId, categoryId, date, name, type, value } = updateTransactionDto
     await this.validateEntitiesOwnership({ userId, bankAccountId, categoryId, transactionId, database })
-    return this.transactionsRepo.update({
+    const updated = await this.transactionsRepo.update({
       where: {
         id: transactionId
       },
@@ -84,6 +98,18 @@ export class TransactionsService {
         value,
       }
     }, database);
+    await this.auditLog.record(
+      {
+        userId,
+        action: 'TRANSACTION_UPDATED',
+        outcome: 'SUCCESS',
+        resourceType: 'transaction',
+        resourceId: transactionId,
+        metadata: { transactionType: updated.type },
+      },
+      database,
+    );
+    return updated;
   }
 
   async remove(userId: string, transactionId: string, confirmation?: {
@@ -99,6 +125,16 @@ export class TransactionsService {
       }
       throw new NotFoundException('Transaction not found');
     }
+    await this.auditLog.record(
+      {
+        userId,
+        action: 'TRANSACTION_DELETED',
+        outcome: 'SUCCESS',
+        resourceType: 'transaction',
+        resourceId: transactionId,
+      },
+      confirmation?.database,
+    );
   }
 
   private async validateEntitiesOwnership({

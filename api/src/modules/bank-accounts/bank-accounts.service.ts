@@ -3,17 +3,19 @@ import type { Prisma } from '@prisma/client';
 import { CreateBankAccountDto } from './dto/create-bank-account.dto';
 import { UpdateBankAccountDto } from './dto/update-bank-account.dto';
 import { BankAccountsRepository } from 'src/shared/database/repositories/bank-accounts.repository';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { ValidateBankAccountOwnershipService } from './validate-bank-account-ownership.service';
 
 @Injectable()
 export class BankAccountsService {
   constructor(
     private readonly bankAccountsRepo: BankAccountsRepository,
-    private readonly validateBankAccountOwnershipService: ValidateBankAccountOwnershipService
+    private readonly validateBankAccountOwnershipService: ValidateBankAccountOwnershipService,
+    private readonly auditLog: AuditLogService,
   ) { }
-  create(userId: string, createBankAccountDto: CreateBankAccountDto, database?: Prisma.TransactionClient) {
+  async create(userId: string, createBankAccountDto: CreateBankAccountDto, database?: Prisma.TransactionClient) {
     const { color, initialBalance, name, type } = createBankAccountDto;
-    return this.bankAccountsRepo.create({
+    const created = await this.bankAccountsRepo.create({
       data: {
         userId,
         name,
@@ -22,6 +24,18 @@ export class BankAccountsService {
         type,
       }
     }, database);
+    await this.auditLog.record(
+      {
+        userId,
+        action: 'BANK_ACCOUNT_CREATED',
+        outcome: 'SUCCESS',
+        resourceType: 'bank_account',
+        resourceId: created.id,
+        metadata: { bankAccountType: created.type },
+      },
+      database,
+    );
+    return created;
   }
 
   async findAllByUserId(userId: string) {
@@ -65,7 +79,7 @@ export class BankAccountsService {
 
     const { color, initialBalance, name, type } = updateBankAccountDto;
 
-    return this.bankAccountsRepo.update({
+    const updated = await this.bankAccountsRepo.update({
       where: {
         id: bankAccountId
       },
@@ -75,7 +89,19 @@ export class BankAccountsService {
         name,
         type
       }
-    }, database)
+    }, database);
+    await this.auditLog.record(
+      {
+        userId,
+        action: 'BANK_ACCOUNT_UPDATED',
+        outcome: 'SUCCESS',
+        resourceType: 'bank_account',
+        resourceId: bankAccountId,
+        metadata: { bankAccountType: updated.type },
+      },
+      database,
+    );
+    return updated;
   }
 
   async remove(userId: string, bankAccountId: string, database?: Prisma.TransactionClient) {
@@ -87,6 +113,16 @@ export class BankAccountsService {
         id: bankAccountId
       }
     }, database);
+    await this.auditLog.record(
+      {
+        userId,
+        action: 'BANK_ACCOUNT_DELETED',
+        outcome: 'SUCCESS',
+        resourceType: 'bank_account',
+        resourceId: bankAccountId,
+      },
+      database,
+    );
   }
 
 
