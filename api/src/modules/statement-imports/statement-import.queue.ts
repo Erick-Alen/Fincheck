@@ -36,7 +36,7 @@ export interface RedisConnectionLike {
 }
 
 export interface BullMqFactories {
-  createConnection(redisUrl: string): RedisConnectionLike;
+  createConnection(redisUrl: string, role?: 'queue' | 'worker'): RedisConnectionLike;
   createQueue(name: string, options: { connection: unknown }): BullMqQueueLike;
   createWorker(
     name: string,
@@ -44,6 +44,8 @@ export interface BullMqFactories {
     options: { connection: unknown; concurrency: number },
   ): BullMqWorkerLike;
 }
+
+const ENQUEUE_DEADLINE_MS = 1_500;
 
 function defaultBullMqFactories(): BullMqFactories {
   // Lazy require so inline mode constructs zero Redis or BullMQ sockets/clients.
@@ -53,7 +55,15 @@ function defaultBullMqFactories(): BullMqFactories {
   const { Queue, Worker } = require('bullmq');
 
   return {
-    createConnection(redisUrl: string) {
+    createConnection(redisUrl: string, role: 'queue' | 'worker' = 'worker') {
+      if (role === 'queue') {
+        return new IORedis(redisUrl, {
+          maxRetriesPerRequest: 1,
+          enableOfflineQueue: false,
+          enableReadyCheck: false,
+          connectTimeout: ENQUEUE_DEADLINE_MS,
+        });
+      }
       return new IORedis(redisUrl, {
         maxRetriesPerRequest: null,
         enableReadyCheck: false,
@@ -132,13 +142,13 @@ export class BullMqStatementImportQueue implements StatementImportQueuePort {
     const factories = options?.factories ?? defaultBullMqFactories();
     const startWorker = options?.startWorker ?? true;
 
-    this.queueConnection = factories.createConnection(redisUrl);
+    this.queueConnection = factories.createConnection(redisUrl, 'queue');
     this.queue = factories.createQueue(STATEMENT_IMPORT_QUEUE_NAME, {
       connection: this.queueConnection,
     });
 
     if (startWorker) {
-      this.workerConnection = factories.createConnection(redisUrl);
+      this.workerConnection = factories.createConnection(redisUrl, 'worker');
       this.worker = factories.createWorker(
         STATEMENT_IMPORT_QUEUE_NAME,
         async job => {
@@ -166,17 +176,24 @@ export class BullMqStatementImportQueue implements StatementImportQueuePort {
     }
   }
 
-  async enqueue(batchId: string): Promise<void> {
+  async enqueue(batchId: string, deadlineMs = ENQUEUE_DEADLINE_MS): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.queue.add(
-        'process-statement',
-        { batchId },
-        {
-          jobId: batchId,
-          removeOnComplete: true,
-          removeOnFail: true,
-        },
-      );
+      await Promise.race([
+        this.queue.add(
+          'process-statement',
+          { batchId },
+          {
+            jobId: batchId,
+            removeOnComplete: true,
+            removeOnFail: true,
+          },
+        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Redis enqueue deadline exceeded')), deadlineMs);
+          timer.unref?.();
+        }),
+      ]);
     } catch (err) {
       // Redis outage leaves accepted work PENDING for recovery scan.
       // Never log REDIS_URL credentials or statement contents.
@@ -187,6 +204,10 @@ export class BullMqStatementImportQueue implements StatementImportQueuePort {
           errorName: err instanceof Error ? err.name : 'QueueError',
         }),
       );
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   }
 

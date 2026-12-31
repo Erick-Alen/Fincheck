@@ -193,11 +193,13 @@ function parseStatementMultipart(
   const upload = multer({
     storage: memoryStorage(),
     limits: {
-      fileSize: MAX_STATEMENT_FILE_BYTES,
+      // busboy treats fileSize & parts as strict/exclusive bounds in some versions;
+      // allow +1 here and enforce exact MAX_STATEMENT_FILE_BYTES + exact 2 fields below.
+      fileSize: MAX_STATEMENT_FILE_BYTES + 1,
       files: 1,
-      fields: 2,
+      fields: 3,
       fieldSize: 128,
-      parts: 3,
+      parts: 4,
     },
   }).any();
 
