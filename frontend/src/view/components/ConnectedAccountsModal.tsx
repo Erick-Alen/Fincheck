@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useState } from 'react';
+import { useAuth } from '@/app/hooks/useAuth';
 import { authService } from '@/app/services/authService';
 import type { OAuthProviderSlug } from '@/app/services/authService/providers';
 import { usersService } from '@/app/services/usersService';
@@ -33,6 +34,7 @@ function extractApiError(error: unknown, fallback: string): string {
 }
 
 export function ConnectedAccountsModal({ open, onClose }: ConnectedAccountsModalProps) {
+  const { signIn } = useAuth();
   const queryClient = useQueryClient();
   const [password, setPassword] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -54,7 +56,10 @@ export function ConnectedAccountsModal({ open, onClose }: ConnectedAccountsModal
 
   const passwordMutation = useMutation({
     mutationFn: usersService.setPassword,
-    onSuccess: async () => {
+    onSuccess: async res => {
+      if (res?.accessToken) {
+        signIn(res.accessToken);
+      }
       await queryClient.invalidateQueries({ queryKey: ['users', 'connections'] });
     },
   });

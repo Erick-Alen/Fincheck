@@ -24,15 +24,23 @@ describe('ConnectedAccountsModal and OAuth link callback', () => {
       { provider: 'google', createdAt: '2026-12-27T00:00:00.000Z' },
     ];
 
-    const getConnectionsSpy = vi.spyOn(usersService, 'getConnections').mockImplementation(async () => ({
-      hasPassword,
-      enabledProviders: ['google', 'microsoft'],
-      linkedProviders: [...linkedProviders],
-    }));
+    const callOrder: string[] = [];
+    const signInMock = vi.fn((token: string) => {
+      callOrder.push(`signIn:${token}`);
+    });
+
+    const getConnectionsSpy = vi.spyOn(usersService, 'getConnections').mockImplementation(async () => {
+      callOrder.push('getConnections');
+      return {
+        hasPassword,
+        enabledProviders: ['google', 'microsoft'],
+        linkedProviders: [...linkedProviders],
+      };
+    });
 
     const setPasswordSpy = vi.spyOn(usersService, 'setPassword').mockImplementation(async () => {
       hasPassword = true;
-      return { message: 'Password created successfully.' };
+      return { message: 'Password created successfully.', accessToken: 'fresh-jwt-after-set-password' };
     });
 
     const unlinkSpy = vi.spyOn(usersService, 'unlinkConnection').mockImplementation(async provider => {
@@ -58,7 +66,7 @@ describe('ConnectedAccountsModal and OAuth link callback', () => {
             value={{
               signedIn: true,
               user: { name: 'Erick', email: 'erick.alen@live.com' },
-              signIn: vi.fn(),
+              signIn: signInMock,
               signOut: vi.fn(),
             }}
           >
@@ -87,6 +95,10 @@ describe('ConnectedAccountsModal and OAuth link callback', () => {
 
       await waitFor(() =>
         expect(screen.getByRole('button', { name: /disconnect google/i })).not.toBeDisabled(),
+      );
+      expect(signInMock).toHaveBeenCalledWith('fresh-jwt-after-set-password');
+      expect(callOrder.indexOf('signIn:fresh-jwt-after-set-password')).toBeLessThan(
+        callOrder.lastIndexOf('getConnections'),
       );
 
       fireEvent.click(screen.getByRole('button', { name: /disconnect google/i }));

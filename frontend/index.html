@@ -8,20 +8,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fincheck</title>
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('fincheck:theme') || 'system';
-          var isDark =
-            stored === 'dark' ||
-            (stored === 'system' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.classList.toggle('dark', Boolean(isDark));
-          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="h-full bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100 transition-colors">
     <div id="root" class="h-full"></div>

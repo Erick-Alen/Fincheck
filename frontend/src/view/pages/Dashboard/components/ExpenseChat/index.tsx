@@ -601,10 +601,11 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
       case 'sign_out':
       case 'sign_in':
       case 'register':
-        signOut();
-        if (action !== 'sign_out') {
-          navigate(action === 'register' ? routes.register : routes.login, { replace: true });
-        }
+        void Promise.resolve(signOut()).then(() => {
+          if (action !== 'sign_out') {
+            navigate(action === 'register' ? routes.register : routes.login, { replace: true });
+          }
+        });
         break;
     }
   }

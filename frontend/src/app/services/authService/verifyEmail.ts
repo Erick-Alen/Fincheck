@@ -11,6 +11,8 @@ export interface VerifyEmailResponse {
 }
 
 export async function verifyEmail(params: VerifyEmailRequest): Promise<VerifyEmailResponse> {
-  const { data } = await httpClient.post<VerifyEmailResponse>('/auth/verify-email', params);
+  const { data } = await httpClient.post<VerifyEmailResponse>('/auth/verify-email', params, {
+    withCredentials: true,
+  });
   return data;
 }

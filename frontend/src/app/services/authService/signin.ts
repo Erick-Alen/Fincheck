@@ -9,7 +9,8 @@ type SignInResponse = {
 }
 
 export const signin = async (params: SignInRequest) => {
-  // await sleep()
-  const { data } = await httpClient.post<SignInResponse>('/auth/signin', params)
+  const { data } = await httpClient.post<SignInResponse>('/auth/signin', params, {
+    withCredentials: true,
+  });
   return data;
-}
+};

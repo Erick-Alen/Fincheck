@@ -3,9 +3,9 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { storageKeys } from '@/app/config/storageKeys';
 import { AuthProvider } from '@/app/context/AuthContext';
 import { httpClient } from '@/app/services/httpClient';
+import { clearAccessToken, getAccessToken, setAccessToken } from '@/app/services/tokenStore';
 import { Router } from '@/router';
 
 function reply(config: InternalAxiosRequestConfig, data: unknown, status = 200): Promise<AxiosResponse> {
@@ -23,7 +23,7 @@ const originalAdapter = httpClient.defaults.adapter;
 describe('DeleteAccountModal', () => {
   afterEach(() => {
     cleanup();
-    localStorage.removeItem(storageKeys.ACCESS_TOKEN);
+    clearAccessToken();
     httpClient.defaults.adapter = originalAdapter;
     vi.restoreAllMocks();
   });
@@ -35,10 +35,13 @@ describe('DeleteAccountModal', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revokeObjectURL });
     const requests: Array<{ url?: string; body?: unknown }> = [];
 
-    localStorage.setItem(storageKeys.ACCESS_TOKEN, 'active-token');
+    setAccessToken('active-token');
     httpClient.defaults.adapter = (async config => {
       const body = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
       requests.push({ url: config.url, body });
+      if (config.url === '/auth/signout') {
+        return reply(config, undefined, 204);
+      }
       if (config.url === '/users/me') {
         return reply(config, { name: 'Erick', email: 'user@fincheck.local', role: 'USER' });
       }
@@ -89,7 +92,8 @@ describe('DeleteAccountModal', () => {
     await user.click(screen.getByRole('button', { name: 'Delete my account' }));
 
     await screen.findByRole('heading', { name: 'Sign in' }, { timeout: 3000 });
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    expect(getAccessToken()).toBeNull();
+    expect(localStorage.getItem('accessToken')).toBeNull();
     expect(requests).toContainEqual({
       url: '/users/me/delete/confirm',
       body: { code: '987654', confirmation: 'DELETE' },

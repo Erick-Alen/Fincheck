@@ -14,6 +14,7 @@ export async function confirmDeletion(body: { code: string; confirmation: string
   const { data } = await httpClient.post<{ message: string; scheduledPurgeAt: string }>(
     '/users/me/delete/confirm',
     body,
+    { withCredentials: true },
   );
   return data;
 }

@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { storageKeys } from '@/app/config/storageKeys';
 import { AuthProvider } from '@/app/context/AuthContext';
 import { httpClient } from '@/app/services/httpClient';
+import { clearAccessToken, getAccessToken } from '@/app/services/tokenStore';
 import { Router } from '@/router';
 
 function reply(config: InternalAxiosRequestConfig, data: unknown, status = 200): Promise<AxiosResponse> {
@@ -32,10 +32,14 @@ function mountAt(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  clearAccessToken();
   localStorage.clear();
   sessionStorage.clear();
 
   const adapter: AxiosAdapter = async config => {
+    if (config.url === '/auth/refresh') {
+      return reply(config, { message: 'Invalid or expired refresh token.' }, 401);
+    }
     if (config.url === '/users/me') {
       return reply(config, { name: 'Erick', email: 'erick@fincheck.local', role: 'USER' });
     }
@@ -73,6 +77,7 @@ function mountAt(
 describe('EmailVerificationStep', () => {
   afterEach(() => {
     cleanup();
+    clearAccessToken();
     localStorage.clear();
     sessionStorage.clear();
     httpClient.defaults.adapter = originalAdapter;
@@ -117,7 +122,8 @@ describe('EmailVerificationStep', () => {
     await registerView.user.click(screen.getByRole('button', { name: 'Verify email' }));
 
     await screen.findByRole('button', { name: 'Create a transaction or account' }, { timeout: 3000 });
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBe('verified-signup-jwt');
+    expect(getAccessToken()).toBe('verified-signup-jwt');
+    expect(localStorage.getItem('accessToken')).toBeNull();
     expect(registerRequests).toContainEqual({
       url: '/auth/verify-email',
       body: { email: 'erick@fincheck.local', code: '123456', password: secretPassword },
@@ -165,7 +171,8 @@ describe('EmailVerificationStep', () => {
     await loginView.user.click(screen.getByRole('button', { name: 'Verify email' }));
 
     await screen.findByRole('button', { name: 'Create a transaction or account' }, { timeout: 3000 });
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBe('verified-login-jwt');
+    expect(getAccessToken()).toBe('verified-login-jwt');
+    expect(localStorage.getItem('accessToken')).toBeNull();
     expect(loginRequests).toContainEqual({
       url: '/auth/verify-email',
       body: { email: 'erick@fincheck.local', code: '654321', password: secretPassword },

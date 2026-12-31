@@ -42,7 +42,7 @@ async function fetchLastCode(email: string): Promise<string> {
   return body.code;
 }
 
-test.describe('Auth, OAuth Linking, Account Deletion & Hardening E2E (T1-T16)', () => {
+test.describe('Auth, OAuth Linking, Account Deletion & Hardening E2E (T1-T18)', () => {
   test.beforeEach(async ({ request }) => {
     const res = await request.post(`${API_URL}/__e2e/reset`);
     expect(res.ok()).toBe(true);
@@ -93,15 +93,27 @@ test.describe('Auth, OAuth Linking, Account Deletion & Hardening E2E (T1-T16)', 
     await expect(page.getByRole('textbox', { name: '6-digit sign-in code' })).toBeVisible();
     const otpCode = await fetchLastCode('erick.alen@live.com');
     await page.getByRole('textbox', { name: '6-digit sign-in code' }).fill(otpCode);
-    await page.getByRole('button', { name: 'Verify code' }).click();
+    const [otpVerifyResponse] = await Promise.all([
+      page.waitForResponse(
+        res => res.url().endsWith('/auth/otp/verify') && res.request().method() === 'POST',
+      ),
+      page.getByRole('button', { name: 'Verify code' }).click(),
+    ]);
+    expect(otpVerifyResponse.ok()).toBe(true);
+    const { accessToken: otpToken } = (await otpVerifyResponse.json()) as { accessToken: string };
     await expect(page.getByText('Erick Live')).toBeVisible({ timeout: 15_000 });
     await pauseForReview(page);
 
-    // T5: RBAC rejects standard USER on admin endpoint
-    const token = await page.evaluate(() => localStorage.getItem('accessToken'));
-    expect(token).toBeTruthy();
+    // T5: Access token never stored in Web Storage; RBAC rejects standard USER on admin endpoint
+    const storageState = await page.evaluate(() => ({
+      localAccessToken: localStorage.getItem('accessToken'),
+      sessionLength: sessionStorage.length,
+    }));
+    expect(storageState.localAccessToken).toBeNull();
+    expect(storageState.sessionLength).toBe(0);
+    expect(otpToken).toBeTruthy();
     const adminRes = await request.get(`${API_URL}/users/admin/summary`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${otpToken}` },
     });
     expect(adminRes.status()).toBe(403);
 
@@ -315,5 +327,114 @@ test.describe('Auth, OAuth Linking, Account Deletion & Hardening E2E (T1-T16)', 
       await contextA.close();
       await contextB.close();
     }
+  });
+
+  test('T17: reload persistence via HttpOnly refresh cookie & server-side signout revocation', async ({
+    page,
+    request,
+  }) => {
+    const signupRes = await request.post(`${API_URL}/auth/signup`, {
+      headers: { 'X-Forwarded-For': '198.51.200.17' },
+      data: { name: 'Reload Tester', email: 'reload.e2e@live.com', password: 'Password@123' },
+    });
+    expect(signupRes.ok()).toBe(true);
+    const verifyCode = await fetchLastCode('reload.e2e@live.com');
+    const verifyRes = await request.post(`${API_URL}/auth/verify-email`, {
+      data: { email: 'reload.e2e@live.com', code: verifyCode, password: 'Password@123' },
+    });
+    expect(verifyRes.ok()).toBe(true);
+
+    await page.goto('/login');
+    await page.getByLabel(/^email$/i).fill('reload.e2e@live.com');
+    await page.getByLabel(/^password$/i).fill('Password@123');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Reload Tester')).toBeVisible({ timeout: 15_000 });
+
+    const cookiesBeforeReload = await page.context().cookies(`${API_URL}/auth`);
+    const refreshCookie = cookiesBeforeReload.find(c => c.name === 'fincheck_refresh_token');
+    expect(refreshCookie).toBeDefined();
+    expect(refreshCookie!.httpOnly).toBe(true);
+    expect(refreshCookie!.sameSite).toBe('Lax');
+    expect(refreshCookie!.path).toBe('/auth');
+    expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
+
+    // Reload stays signed in via silent POST /auth/refresh
+    await page.reload();
+    await expect(page.getByText('Reload Tester')).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
+
+    const cookiesAfterReload = await page.context().cookies(`${API_URL}/auth`);
+    const rotatedCookie = cookiesAfterReload.find(c => c.name === 'fincheck_refresh_token');
+    expect(rotatedCookie).toBeDefined();
+    expect(rotatedCookie!.value).not.toBe(refreshCookie!.value);
+    const preSignoutValue = rotatedCookie!.value;
+
+    // Sign out revokes family on server and clears cookie
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByText('Sign out').click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.reload();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+
+    // Replaying the captured pre-signout cookie directly fails with 401
+    const replayRes = await request.post(`${API_URL}/auth/refresh`, {
+      headers: {
+        'X-Fincheck-CSRF': '1',
+        Cookie: `fincheck_refresh_token=${preSignoutValue}`,
+      },
+    });
+    expect(replayRes.status()).toBe(401);
+  });
+
+  test('T18: refresh token reuse detection revokes family and evicts active browser session', async ({
+    page,
+    request,
+  }) => {
+    const signupRes = await request.post(`${API_URL}/auth/signup`, {
+      headers: { 'X-Forwarded-For': '198.51.200.18' },
+      data: { name: 'Reuse Tester', email: 'reuse.e2e@live.com', password: 'Password@123' },
+    });
+    expect(signupRes.ok()).toBe(true);
+    const verifyCode = await fetchLastCode('reuse.e2e@live.com');
+    const verifyRes = await request.post(`${API_URL}/auth/verify-email`, {
+      data: { email: 'reuse.e2e@live.com', code: verifyCode, password: 'Password@123' },
+    });
+    expect(verifyRes.ok()).toBe(true);
+
+    await page.goto('/login');
+    await page.getByLabel(/^email$/i).fill('reuse.e2e@live.com');
+    await page.getByLabel(/^password$/i).fill('Password@123');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Reuse Tester')).toBeVisible({ timeout: 15_000 });
+
+    // Capture T1 before reload rotates it to T2
+    const cookiesT1 = await page.context().cookies(`${API_URL}/auth`);
+    const t1 = cookiesT1.find(c => c.name === 'fincheck_refresh_token')?.value;
+    expect(t1).toBeTruthy();
+
+    // Reload rotates T1 -> T2 in the legitimate browser
+    await page.reload();
+    await expect(page.getByText('Reuse Tester')).toBeVisible({ timeout: 15_000 });
+
+    // Attacker replays stale T1 -> 401 + family revoked + tokenVersion bumped
+    const replayRes = await request.post(`${API_URL}/auth/refresh`, {
+      headers: {
+        'X-Fincheck-CSRF': '1',
+        Cookie: `fincheck_refresh_token=${t1}`,
+      },
+    });
+    expect(replayRes.status()).toBe(401);
+
+    // Next focus triggers GET /users/me -> 401 -> failed refresh -> evicted to /login
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+
+    // Reload stays on /login
+    await page.reload();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 });

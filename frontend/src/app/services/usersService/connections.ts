@@ -25,6 +25,10 @@ export async function unlinkConnection(provider: OAuthProviderSlug) {
 }
 
 export async function setPassword(body: { password: string; currentPassword?: string }) {
-  const { data } = await httpClient.post<{ message: string }>('/users/me/password', body);
+  const { data } = await httpClient.post<{ message: string; accessToken: string }>(
+    '/users/me/password',
+    body,
+    { withCredentials: true },
+  );
   return data;
 }

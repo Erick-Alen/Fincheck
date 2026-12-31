@@ -72,6 +72,36 @@ describe('Edge hardening, OpenAPI, and Healthchecks', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
+  it('enforces strict API CSP on JSON routes and Swagger-scoped CSP on /docs', async () => {
+    const normalizeCsp = (value: unknown) =>
+      String(value ?? '')
+        .split(';')
+        .map(part => part.trim())
+        .filter(Boolean)
+        .join('; ');
+    const expectedStrictCsp =
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+    const healthRes = await request(app.getHttpServer()).get('/health').expect(200);
+    expect(normalizeCsp(healthRes.headers['content-security-policy'])).toBe(expectedStrictCsp);
+    expect(healthRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(healthRes.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(healthRes.headers['x-powered-by']).toBeUndefined();
+
+    const docsJsonRes = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    expect(normalizeCsp(docsJsonRes.headers['content-security-policy'])).toBe(expectedStrictCsp);
+
+    const docsRes = await request(app.getHttpServer()).get('/docs/').expect(200);
+    const docsCsp = String(docsRes.headers['content-security-policy'] ?? '');
+    expect(docsCsp).toContain("default-src 'self'");
+    expect(docsCsp).toContain("script-src 'self'");
+    expect(docsCsp).toContain("style-src 'self' 'unsafe-inline'");
+    expect(docsCsp).toContain("img-src 'self' data:");
+    expect(docsCsp).toContain("frame-ancestors 'none'");
+    expect(docsCsp).not.toContain('upgrade-insecure-requests');
+    expect(docsCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+  });
+
   it('allows configured CORS origins with credentials and rejects unlisted origins without wildcard', async () => {
     const allowedRes = await request(app.getHttpServer())
       .get('/health')

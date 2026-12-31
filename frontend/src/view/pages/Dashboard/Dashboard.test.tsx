@@ -8,6 +8,7 @@ import { AuthProvider } from '@/app/context/AuthContext';
 import { storageKeys } from '@/app/config/storageKeys';
 import type { Transaction } from '@/app/entities/Transaction';
 import { httpClient } from '@/app/services/httpClient';
+import { clearAccessToken, getAccessToken, setAccessToken } from '@/app/services/tokenStore';
 import { Router } from '@/router';
 
 const account = {
@@ -120,6 +121,15 @@ async function renderApp({
       transactions.splice(index, 1);
       return reply(config, undefined, 204);
     }
+    if (config.url === '/auth/refresh') {
+      return reply(config, { message: 'Invalid or expired refresh token.' }, 401);
+    }
+    if (config.url === '/auth/signout') {
+      return reply(config, undefined, 204);
+    }
+    if (config.url === '/auth/providers') {
+      return reply(config, { oauth: [], emailOtp: true });
+    }
     if (handleChat && config.method === 'post' && config.url?.startsWith('/transaction-chat/')) {
       return handleChat(config);
     }
@@ -128,7 +138,9 @@ async function renderApp({
   httpClient.defaults.adapter = adapter;
 
   if (signedIn) {
-    localStorage.setItem(storageKeys.ACCESS_TOKEN, 'fixture-token');
+    setAccessToken('fixture-token');
+  } else {
+    clearAccessToken();
   }
   localStorage.setItem(storageKeys.VALUES_VISIBLE, 'true');
   window.history.replaceState(null, '', '/');
@@ -142,6 +154,7 @@ async function renderApp({
 
   restore = () => {
     cleanup();
+    clearAccessToken();
     client.clear();
     httpClient.defaults.adapter = originalAdapter;
   };
@@ -208,10 +221,10 @@ describe('Fincheck chat', () => {
 
     const registration = await openChat(user);
     await sendChat('Register another account', registration);
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBe('fixture-token');
+    expect(getAccessToken()).toBe('fixture-token');
     await user.click(await registration.dialog.findByRole('button', { name: 'Sign out and open registration' }));
     await waitFor(() => expect(window.location.pathname).toBe('/register'));
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    expect(getAccessToken()).toBeNull();
     expect(handleChat.mock.calls.every(([config]) => config.url === messagePath)).toBe(true);
   });
 
@@ -583,7 +596,7 @@ describe('Fincheck chat', () => {
     await user.click(send);
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
-    expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+    expect(getAccessToken()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create a transaction or account' })).not.toBeInTheDocument();
   });
 
@@ -903,7 +916,7 @@ describe('Fincheck chat', () => {
       expect(audio.tracks[4].stop).not.toHaveBeenCalled();
       await user.click(signOutDuringRecording);
       expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
-      expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+      expect(getAccessToken()).toBeNull();
       expect(audio.tracks[4].stop).toHaveBeenCalledTimes(1);
       expect(resolvers).toHaveLength(2);
 
@@ -920,7 +933,7 @@ describe('Fincheck chat', () => {
       expect(audio.tracks[5].stop).toHaveBeenCalledTimes(1);
       await secondApp.user.click(signOutBtn);
       expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
-      expect(localStorage.getItem(storageKeys.ACCESS_TOKEN)).toBeNull();
+      expect(getAccessToken()).toBeNull();
       expect(handleChat.mock.calls.filter(([config]) => config.url === transcriptionPath)[2][0].signal?.aborted).toBe(true);
 
       resetRenderedApp();
@@ -1464,7 +1477,11 @@ describe('Dashboard', () => {
     const { adapter } = await renderApp({ signedIn: false });
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
-    expect(adapter.mock.calls.every(([config]) => config.url === '/auth/providers')).toBe(true);
+    expect(
+      adapter.mock.calls.every(
+        ([config]) => config.url === '/auth/refresh' || config.url === '/auth/providers',
+      ),
+    ).toBe(true);
   });
 
   it('filters the displayed transactions to expenses and can return to all transactions', async () => {

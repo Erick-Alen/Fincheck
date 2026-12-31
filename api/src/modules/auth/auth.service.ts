@@ -28,6 +28,7 @@ import { SignUpDto } from './dto/signup.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { MicrosoftClaimsError, OAuthProviderRegistry, OAuthProviderSlug } from './oauth.providers';
 import { PasswordResetMailer } from './password-reset.mailer';
+import { RefreshTokenService } from './refresh-token.service';
 
 const RESET_TTL_MINUTES = 15;
 const RESET_WINDOW_MS = RESET_TTL_MINUTES * 60_000;
@@ -106,6 +107,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly mailer: PasswordResetMailer,
     private readonly oauthProviders: OAuthProviderRegistry,
+    private readonly refreshTokens: RefreshTokenService,
   ) {}
 
   private assertNotPurged(deletedAt: Date | null, scheduledPurgeAt: Date | null) {
@@ -138,8 +140,12 @@ export class AuthService {
         message: 'Verify your email to continue.',
       });
     }
-    const accessToken = await this.generateAccessToken(user.id, user.tokenVersion, user.role);
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: user.id,
+      tokenVersion: user.tokenVersion,
+      role: user.role,
+      via: 'signin',
+    });
   }
 
   async signup(signUpDto: SignUpDto, clientIp = 'unknown') {
@@ -303,12 +309,12 @@ export class AuthService {
       }),
     );
 
-    const accessToken = await this.generateAccessToken(
-      verifiedUser.id,
-      verifiedUser.tokenVersion,
-      verifiedUser.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: verifiedUser.id,
+      tokenVersion: verifiedUser.tokenVersion,
+      role: verifiedUser.role,
+      via: 'verify_email',
+    });
   }
 
   async forgotPassword(dto: ForgotPasswordDto, clientIp: string) {
@@ -431,6 +437,7 @@ export class AuthService {
           emailVerifiedAt: user.emailVerifiedAt ?? now,
         },
       });
+      await this.refreshTokens.revokeAllForUser(user.id, tx, now);
       return { status: 'updated' as const, userId: user.id, newlyVerified: user.emailVerifiedAt === null };
     });
 
@@ -795,12 +802,12 @@ export class AuthService {
         createdUser: result.createdUser,
       }),
     );
-    const accessToken = await this.generateAccessToken(
-      result.user.id,
-      result.user.tokenVersion,
-      result.user.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: result.user.id,
+      tokenVersion: result.user.tokenVersion,
+      role: result.user.role,
+      via: 'oauth',
+    });
   }
 
   async requestEmailOtp(dto: OtpRequestDto, clientIp: string) {
@@ -918,12 +925,12 @@ export class AuthService {
     this.assertNotPurged(verifiedUser.deletedAt, verifiedUser.scheduledPurgeAt);
 
     this.logger.log(JSON.stringify({ event: 'otp_verified', userId: verifiedUser.id, elapsedMs: Date.now() - startedAt }));
-    const accessToken = await this.generateAccessToken(
-      verifiedUser.id,
-      verifiedUser.tokenVersion,
-      verifiedUser.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: verifiedUser.id,
+      tokenVersion: verifiedUser.tokenVersion,
+      role: verifiedUser.role,
+      via: 'otp',
+    });
   }
 
   async reactivateAccount(dto: ReactivateAccountDto, clientIp: string) {
@@ -993,12 +1000,20 @@ export class AuthService {
     }
 
     this.logger.log(JSON.stringify({ event: 'account_reactivated', userId: reactivated.id }));
-    const accessToken = await this.generateAccessToken(
-      reactivated.id,
-      reactivated.tokenVersion,
-      reactivated.role,
-    );
-    return { accessToken };
+    return this.refreshTokens.issueSession({
+      userId: reactivated.id,
+      tokenVersion: reactivated.tokenVersion,
+      role: reactivated.role,
+      via: 'reactivate',
+    });
+  }
+
+  refresh(rawToken: string | undefined) {
+    return this.refreshTokens.rotateRefreshToken(rawToken);
+  }
+
+  signout(rawToken: string | undefined) {
+    return this.refreshTokens.revokeFamilyByRawToken(rawToken);
   }
 
   private logOAuthStateRejected(
@@ -1062,9 +1077,5 @@ export class AuthService {
       recent.push(nowMs);
       buckets.set(key, recent);
     }
-  }
-
-  private generateAccessToken(userId: string, tokenVersion: number, role: UserRole) {
-    return this.jwtService.signAsync({ sub: userId, tokenVersion, role });
   }
 }

@@ -1,5 +1,6 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 
 const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
@@ -42,9 +43,50 @@ export function configureApp(
     httpInstance?.set?.('trust proxy', trustProxy);
   }
 
-  app.use(helmet());
+  const enableSwagger = envConfig.ENABLE_SWAGGER?.trim().toLowerCase() !== 'false';
+
+  app.use(helmet({ contentSecurityPolicy: false }));
+
+  const apiCsp = helmet.contentSecurityPolicy({
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'none'"],
+      formAction: ["'none'"],
+    },
+  });
+
+  const swaggerCsp = helmet.contentSecurityPolicy({
+    useDefaults: false,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'"],
+      imgSrc: ["'self'", 'data:'],
+      fontSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+    },
+  });
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const reqPath = (req.path || req.url || '').split('?')[0];
+    if (enableSwagger && (reqPath === '/docs' || reqPath.startsWith('/docs/'))) {
+      swaggerCsp(req, res, next);
+      return;
+    }
+    apiCsp(req, res, next);
+  });
 
   const allowedOrigins = new Set(parseAllowedOrigins(envConfig.ALLOWED_ORIGINS));
+  const expressApp = app.getHttpAdapter().getInstance() as {
+    set?: (setting: string, val: unknown) => void;
+  };
+  expressApp?.set?.('fincheckAllowedOrigins', allowedOrigins);
   app.enableCors({
     origin: (
       origin: string | undefined,
@@ -67,7 +109,6 @@ export function configureApp(
     }),
   );
 
-  const enableSwagger = envConfig.ENABLE_SWAGGER?.trim().toLowerCase() !== 'false';
   if (enableSwagger) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Fincheck API')

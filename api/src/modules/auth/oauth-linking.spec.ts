@@ -433,22 +433,29 @@ describe('OAuth account linking, unlinking, and initial password', () => {
       .expect(200);
     expect(stillLinked.body.linkedProviders).toHaveLength(1);
 
-    // Set initial password, then unlinking Google succeeds (200)
-    await request(app.getHttpServer())
+    // Set initial password, then old token is rejected (401) and fresh token unlinks Google (200)
+    const setPassRes = await request(app.getHttpServer())
       .post('/users/me/password')
       .set('Authorization', `Bearer ${accessToken}`)
       .send({ password: 'NewPassword@123' })
       .expect(200);
+    expect(typeof setPassRes.body.accessToken).toBe('string');
+    const freshToken = setPassRes.body.accessToken as string;
+
+    await request(app.getHttpServer())
+      .get('/users/me/connections')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(401);
 
     const unlinkRes = await request(app.getHttpServer())
       .delete('/users/me/connections/google')
-      .set('Authorization', `Bearer ${accessToken}`)
+      .set('Authorization', `Bearer ${freshToken}`)
       .expect(200);
     expect(unlinkRes.body).toEqual({ unlinked: true, provider: 'google' });
 
     const finalConn = await request(app.getHttpServer())
       .get('/users/me/connections')
-      .set('Authorization', `Bearer ${accessToken}`)
+      .set('Authorization', `Bearer ${freshToken}`)
       .expect(200);
     expect(finalConn.body.hasPassword).toBe(true);
     expect(finalConn.body.linkedProviders).toEqual([]);
