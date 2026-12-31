@@ -39,6 +39,7 @@ model User {
   accountDeletionCodes AccountDeletionCode[]
   refreshTokens RefreshToken[]
   auditLogs AuditLog[]
+  categoryBudgets CategoryBudget[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -86,6 +87,7 @@ model Category {
   icon         String
   type         TransactionType
   transactions Transaction[]
+  budgets      CategoryBudget[]
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -106,7 +108,24 @@ model Transaction {
   bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
   category    Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
+  @@index([userId, date])
   @@map("transactions")
+}
+
+model CategoryBudget {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  categoryId   String   @map("category_id") @db.Uuid
+  monthlyLimit Float    @map("monthly_limit")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId])
+  @@index([userId])
+  @@map("category_budgets")
 }
 
 enum ExpenseChatAction {

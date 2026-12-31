@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuditLogModule } from './modules/audit-log/audit-log.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthGuard } from './modules/auth/auth.guard';
@@ -42,6 +43,7 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
     CategoriesModule,
     BankAccountsModule,
     TransactionsModule,
+    AnalyticsModule,
     TransactionChatModule,
     HealthModule,
   ],

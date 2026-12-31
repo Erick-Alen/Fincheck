@@ -34,7 +34,9 @@ export type AuditAction =
   | 'BANK_ACCOUNT_UPDATED'
   | 'BANK_ACCOUNT_DELETED'
   | 'CHAT_TRANSCRIPTION_REJECTED'
-  | 'CHAT_MESSAGE_REJECTED';
+  | 'CHAT_MESSAGE_REJECTED'
+  | 'BUDGET_UPSERTED'
+  | 'BUDGET_DELETED';
 
 export type AuditResourceType =
   | 'user'
@@ -44,7 +46,8 @@ export type AuditResourceType =
   | 'bank_account'
   | 'auth'
   | 'chat_transcription'
-  | 'chat_message';
+  | 'chat_message'
+  | 'category_budget';
 
 export interface AuditLogInput {
   userId?: string | null;
