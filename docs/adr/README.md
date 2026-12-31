@@ -11,3 +11,4 @@
 | [ADR-0007](0007-append-only-audit-log.md) | Append-only Audit Log (`audit_logs`) | Accepted |
 | [ADR-0008](0008-chat-audio-dos-and-quota-hardening.md) | Transcription & Chat DoS, Quota, OAuth Unlink Lock, and Update Amount Grounding (PR 1.4) | Accepted |
 | [ADR-0009](0009-smtp-mailer-hardening.md) | SMTP Mailer Hardening, Production Outbox Guard, and Timing-Neutral Dispatch (PR 1.5) | Accepted |
+| [ADR-0010](0010-historical-analytics-and-category-budgets.md) | Historical Analytics Server-Side Aggregation and Category Budgets (PR 2.1) | Accepted |

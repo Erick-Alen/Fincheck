@@ -71,6 +71,7 @@ export const useEditTransactionModalController = (
       })
       queryClient.invalidateQueries({queryKey: QUERY_KEYS.TRANSACTIONS})
       queryClient.invalidateQueries({queryKey: QUERY_KEYS.BANK_ACCOUNTS})
+      queryClient.invalidateQueries({queryKey: QUERY_KEYS.ANALYTICS})
       toast.success('Transaction updated successfully');
       // queryClient.invalidateQueries({queryKey: [QUERY_KEYS.TRANSACTIONS]})
       reset()
@@ -96,6 +97,7 @@ export const useEditTransactionModalController = (
       await removeTransaction(transaction!.id)
       queryClient.invalidateQueries({queryKey: QUERY_KEYS.TRANSACTIONS})
       queryClient.invalidateQueries({queryKey: QUERY_KEYS.BANK_ACCOUNTS})
+      queryClient.invalidateQueries({queryKey: QUERY_KEYS.ANALYTICS})
       onClose();
       toast.success('Transaction deleted successfully');
     } catch {

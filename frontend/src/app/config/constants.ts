@@ -18,4 +18,6 @@ export const QUERY_KEYS = {
   TRANSACTIONS: ['transactions'],
   CATEGORIES: ['categories'],
   USERS_ME: ['users', 'me'],
+  ANALYTICS: ['analytics'],
+  BUDGETS: ['budgets'],
 }

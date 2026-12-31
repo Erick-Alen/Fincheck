@@ -58,6 +58,7 @@ export const useNewTransactionModalController = () => {
       // queryClient.invalidateQueries({queryKey: [QUERY_KEYS.TRANSACTIONS]})
       queryClient.invalidateQueries({queryKey: QUERY_KEYS.BANK_ACCOUNTS})
       queryClient.invalidateQueries({queryKey: QUERY_KEYS.TRANSACTIONS})
+      queryClient.invalidateQueries({queryKey: QUERY_KEYS.ANALYTICS})
 
       closeNewTransactionModal();
     } catch {
