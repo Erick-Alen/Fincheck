@@ -43,6 +43,31 @@ const INVALID_CODE_MESSAGE = 'Invalid or expired recovery code.';
 const NEUTRAL_OTP_MESSAGE = 'If an account exists for that email, a 6-digit sign-in code has been sent.';
 const INVALID_OTP_MESSAGE = 'Invalid or expired sign-in code.';
 const INVALID_VERIFICATION_CODE_MESSAGE = 'Invalid or expired verification code.';
+const DEFAULT_MAIL_TIMING_FLOOR_MS = 150;
+
+function resolveMailTimingFloorMs(environment: NodeJS.ProcessEnv = process.env): number {
+  const raw = environment.AUTH_MAIL_TIMING_FLOOR_MS?.trim();
+  if (raw !== undefined && raw !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  if ((environment.NODE_ENV ?? '').trim().toLowerCase() === 'test') {
+    return 0;
+  }
+  return DEFAULT_MAIL_TIMING_FLOOR_MS;
+}
+
+async function waitUntilTimingFloor(startedAt: number, floorMs = resolveMailTimingFloorMs()): Promise<void> {
+  if (floorMs <= 0) {
+    return;
+  }
+  const remainingMs = floorMs - (Date.now() - startedAt);
+  if (remainingMs > 0) {
+    await new Promise<void>(resolve => setTimeout(resolve, remainingMs));
+  }
+}
 
 export const OAUTH_NONCE_COOKIE = 'fincheck_oauth_nonce';
 
@@ -244,6 +269,7 @@ export class AuthService {
         userAgent: audit?.userAgent,
         metadata: { reason: 'email_taken' },
       });
+      await waitUntilTimingFloor(startedAt);
       throw new ConflictException('Email already in use');
     }
     const hashedPassword = await hash(password, 12);
@@ -318,6 +344,7 @@ export class AuthService {
       metadata: { delivered },
     });
 
+    await waitUntilTimingFloor(startedAt);
     return { verificationRequired: true as const };
   }
 
@@ -452,6 +479,7 @@ export class AuthService {
         userAgent: audit?.userAgent,
         metadata: { matched: false },
       });
+      await waitUntilTimingFloor(startedAt);
       return { message: NEUTRAL_FORGOT_MESSAGE };
     }
 
@@ -502,6 +530,7 @@ export class AuthService {
       userAgent: audit?.userAgent,
       metadata: { matched: true },
     });
+    await waitUntilTimingFloor(startedAt);
     return { message: NEUTRAL_FORGOT_MESSAGE };
   }
 
@@ -1076,6 +1105,7 @@ export class AuthService {
         userAgent: audit?.userAgent,
         metadata: { matched: false },
       });
+      await waitUntilTimingFloor(startedAt);
       return { message: NEUTRAL_OTP_MESSAGE };
     }
 
@@ -1126,6 +1156,7 @@ export class AuthService {
       userAgent: audit?.userAgent,
       metadata: { matched: true },
     });
+    await waitUntilTimingFloor(startedAt);
     return { message: NEUTRAL_OTP_MESSAGE };
   }
 

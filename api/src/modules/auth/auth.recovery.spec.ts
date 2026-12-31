@@ -229,6 +229,7 @@ describe('Password recovery routes', () => {
           PASSWORD_RESET_SMTP_PORT: String(port),
           PASSWORD_RESET_SMTP_FROM: 'noreply@fincheck.local',
           PASSWORD_RESET_SMTP_SECURE: 'false',
+          PASSWORD_RESET_SMTP_REQUIRE_TLS: 'false',
           PASSWORD_RESET_SMTP_USER: undefined,
           PASSWORD_RESET_SMTP_PASS: undefined,
         },

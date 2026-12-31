@@ -1,7 +1,9 @@
+import { Logger } from '@nestjs/common';
 import * as fs from 'node:fs';
-import * as net from 'node:net';
 import * as path from 'node:path';
-import * as tls from 'node:tls';
+import * as nodemailer from 'nodemailer';
+import type { Transporter } from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 
 export interface PasswordResetMessage {
   to: string;
@@ -16,6 +18,7 @@ export abstract class PasswordResetMailer {
 
 const DEFAULT_OUTBOX_PATH = '/tmp/fincheck-password-reset-outbox.jsonl';
 const DEFAULT_SMTP_TIMEOUT_MS = 10_000;
+const OUTBOX_FILE_MODE = 0o600;
 
 export class LocalOutboxPasswordResetMailer extends PasswordResetMailer {
   constructor(private readonly outboxPath: string) {
@@ -31,7 +34,11 @@ export class LocalOutboxPasswordResetMailer extends PasswordResetMailer {
       purpose: message.purpose ?? 'reset',
       sentAt: new Date().toISOString(),
     });
-    await fs.promises.appendFile(this.outboxPath, `${line}\n`, 'utf8');
+    await fs.promises.appendFile(this.outboxPath, `${line}\n`, {
+      encoding: 'utf8',
+      mode: OUTBOX_FILE_MODE,
+    });
+    await fs.promises.chmod(this.outboxPath, OUTBOX_FILE_MODE);
   }
 }
 
@@ -39,157 +46,182 @@ export interface SmtpMailerConfig {
   host: string;
   port: number;
   from: string;
-  secure: boolean;
+  secure?: boolean;
+  requireTLS?: boolean;
+  rejectUnauthorized?: boolean;
   user?: string;
   pass?: string;
   timeoutMs?: number;
+  asyncDispatch?: boolean;
+}
+
+function sanitizeHeader(val: string): string {
+  return val.replace(/[\r\n<>]/g, '').trim();
+}
+
+function formatSubject(purpose: PasswordResetMessage['purpose']): string {
+  switch (purpose) {
+    case 'login':
+      return 'Fincheck sign-in code';
+    case 'delete':
+      return 'Fincheck account deletion code';
+    case 'verify_email':
+      return 'Fincheck email verification code';
+    default:
+      return 'Fincheck password recovery code';
+  }
+}
+
+function formatBody(message: PasswordResetMessage): string {
+  switch (message.purpose) {
+    case 'login':
+      return `Your Fincheck sign-in code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
+    case 'delete':
+      return `Your Fincheck account deletion confirmation code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
+    case 'verify_email':
+      return `Your Fincheck email verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
+    default:
+      return `Your Fincheck verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
+  }
+}
+
+export function buildSmtpTransportOptions(config: SmtpMailerConfig): SMTPTransport.Options {
+  const timeoutMs = config.timeoutMs ?? DEFAULT_SMTP_TIMEOUT_MS;
+  const secure = config.secure ?? config.port === 465;
+  const requireTLS = config.requireTLS ?? !secure;
+  const rejectUnauthorized = config.rejectUnauthorized ?? true;
+
+  return {
+    host: config.host,
+    port: config.port,
+    secure,
+    requireTLS,
+    connectionTimeout: timeoutMs,
+    greetingTimeout: timeoutMs,
+    socketTimeout: timeoutMs,
+    tls: {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized,
+    },
+    ...(config.user && config.pass
+      ? {
+          auth: {
+            user: config.user,
+            pass: config.pass,
+          },
+        }
+      : {}),
+  };
 }
 
 export class SmtpPasswordResetMailer extends PasswordResetMailer {
-  constructor(private readonly config: SmtpMailerConfig) {
+  private readonly logger = new Logger(SmtpPasswordResetMailer.name);
+  public readonly transportOptions: SMTPTransport.Options;
+  private readonly transporter: Transporter;
+
+  constructor(
+    private readonly config: SmtpMailerConfig,
+    createTransport: (options: SMTPTransport.Options) => Transporter = options =>
+      nodemailer.createTransport(options),
+  ) {
     super();
+    this.transportOptions = buildSmtpTransportOptions(config);
+    this.transporter = createTransport(this.transportOptions);
+  }
+
+  private async deliverNow(message: PasswordResetMessage): Promise<void> {
+    const fromAddr = sanitizeHeader(this.config.from);
+    const toAddr = sanitizeHeader(message.to);
+    await this.transporter.sendMail({
+      from: fromAddr,
+      to: toAddr,
+      subject: formatSubject(message.purpose),
+      text: formatBody(message),
+    });
   }
 
   async sendResetCode(message: PasswordResetMessage): Promise<void> {
-    const timeoutMs = this.config.timeoutMs ?? DEFAULT_SMTP_TIMEOUT_MS;
-    const socket = this.config.secure
-      ? tls.connect({ host: this.config.host, port: this.config.port })
-      : net.createConnection({ host: this.config.host, port: this.config.port });
-
-    let buffer = '';
-    const readReply = (): Promise<{ code: number; text: string }> =>
-      new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error('SMTP timeout'));
-        }, timeoutMs);
-
-        const tryParse = () => {
-          const lines = buffer.split('\r\n');
-          for (let i = 0; i < lines.length - 1; i += 1) {
-            const line = lines[i];
-            if (/^\d{3} /.test(line)) {
-              const consumed = lines.slice(0, i + 1).join('\r\n');
-              buffer = lines.slice(i + 1).join('\r\n');
-              cleanup();
-              resolve({ code: Number(line.slice(0, 3)), text: consumed });
-              return true;
-            }
-          }
-          return false;
-        };
-
-        const onData = (chunk: Buffer) => {
-          buffer += chunk.toString('utf8');
-          tryParse();
-        };
-        const onError = (err: Error) => {
-          cleanup();
-          reject(err);
-        };
-        const onClose = () => {
-          cleanup();
-          reject(new Error('SMTP connection closed unexpectedly'));
-        };
-        const cleanup = () => {
-          clearTimeout(timer);
-          socket.off('data', onData);
-          socket.off('error', onError);
-          socket.off('close', onClose);
-        };
-
-        if (tryParse()) return;
-        socket.on('data', onData);
-        socket.on('error', onError);
-        socket.on('close', onClose);
+    if (this.config.asyncDispatch) {
+      setImmediate(() => {
+        void this.deliverNow(message).catch((err: unknown) => {
+          this.logger.error(
+            JSON.stringify({
+              event: 'smtp_async_delivery_failed',
+              purpose: message.purpose ?? 'reset',
+              reason: err instanceof Error ? err.message : 'unknown',
+            }),
+          );
+        });
       });
-
-    const command = async (line: string, expectedPrefix: number) => {
-      socket.write(`${line}\r\n`);
-      const reply = await readReply();
-      if (Math.floor(reply.code / 100) !== expectedPrefix) {
-        throw new Error(`SMTP command rejected with ${reply.code}`);
-      }
-    };
-
-    const sanitizeHeader = (val: string) => val.replace(/[\r\n<>]/g, '');
-
-    try {
-      const greeting = await readReply();
-      if (Math.floor(greeting.code / 100) !== 2) {
-        throw new Error(`SMTP greeting rejected with ${greeting.code}`);
-      }
-      await command('EHLO fincheck.local', 2);
-      if (this.config.user && this.config.pass) {
-        await command('AUTH LOGIN', 3);
-        await command(Buffer.from(this.config.user, 'utf8').toString('base64'), 3);
-        await command(Buffer.from(this.config.pass, 'utf8').toString('base64'), 2);
-      }
-      const fromAddr = sanitizeHeader(this.config.from);
-      const toAddr = sanitizeHeader(message.to);
-      await command(`MAIL FROM:<${fromAddr}>`, 2);
-      await command(`RCPT TO:<${toAddr}>`, 2);
-      await command('DATA', 3);
-      const subject =
-        message.purpose === 'login'
-          ? 'Subject: Fincheck sign-in code'
-          : message.purpose === 'delete'
-            ? 'Subject: Fincheck account deletion code'
-            : message.purpose === 'verify_email'
-              ? 'Subject: Fincheck email verification code'
-              : 'Subject: Fincheck password recovery code';
-      const line =
-        message.purpose === 'login'
-          ? `Your Fincheck sign-in code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
-          : message.purpose === 'delete'
-            ? `Your Fincheck account deletion confirmation code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
-            : message.purpose === 'verify_email'
-              ? `Your Fincheck email verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`
-              : `Your Fincheck verification code is ${message.code}. It expires in ${message.expiresInMinutes} minutes.`;
-      const body = [
-        `From: <${fromAddr}>`,
-        `To: <${toAddr}>`,
-        subject,
-        'Content-Type: text/plain; charset=utf-8',
-        '',
-        line,
-        '.',
-      ].join('\r\n');
-      await command(body, 2);
-      socket.write('QUIT\r\n');
-      socket.end();
-    } catch (error) {
-      socket.destroy();
-      throw error;
+      return;
     }
+
+    await this.deliverNow(message);
   }
 }
 
+export { SmtpPasswordResetMailer as NodemailerSmtpPasswordResetMailer };
+
 export function configuredPasswordResetMailer(environment: NodeJS.ProcessEnv = process.env): PasswordResetMailer {
-  const mode = (environment.PASSWORD_RESET_MAILER ?? 'local-outbox').trim().toLowerCase();
+  const isProduction = (environment.NODE_ENV ?? '').trim().toLowerCase() === 'production';
+  const rawMode = environment.PASSWORD_RESET_MAILER?.trim().toLowerCase();
+  const mode = rawMode || 'local-outbox';
+
   if (mode === 'local-outbox') {
+    if (isProduction) {
+      throw new Error(
+        'PASSWORD_RESET_MAILER=local-outbox is forbidden when NODE_ENV=production. Configure PASSWORD_RESET_MAILER=smtp with valid SMTP settings.',
+      );
+    }
     const outboxPath = environment.PASSWORD_RESET_OUTBOX_PATH?.trim() || DEFAULT_OUTBOX_PATH;
     return new LocalOutboxPasswordResetMailer(outboxPath);
   }
+
   if (mode === 'smtp') {
     const host = environment.PASSWORD_RESET_SMTP_HOST?.trim();
     const port = Number(environment.PASSWORD_RESET_SMTP_PORT ?? '587');
     const from = environment.PASSWORD_RESET_SMTP_FROM?.trim() || 'noreply@fincheck.local';
     if (!host || !Number.isInteger(port) || port <= 0) {
+      if (isProduction) {
+        throw new Error('PASSWORD_RESET_SMTP_HOST and PASSWORD_RESET_SMTP_PORT must be configured in production');
+      }
       return {
         async sendResetCode() {
           throw new Error('PASSWORD_RESET_SMTP_HOST and PASSWORD_RESET_SMTP_PORT must be configured');
         },
       };
     }
+
+    const secure =
+      environment.PASSWORD_RESET_SMTP_SECURE !== undefined
+        ? environment.PASSWORD_RESET_SMTP_SECURE.trim().toLowerCase() === 'true'
+        : port === 465;
+    const requireTLS =
+      environment.PASSWORD_RESET_SMTP_REQUIRE_TLS !== undefined
+        ? environment.PASSWORD_RESET_SMTP_REQUIRE_TLS.trim().toLowerCase() !== 'false'
+        : !secure;
+    const timeoutRaw = Number(environment.PASSWORD_RESET_SMTP_TIMEOUT_MS);
+    const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : DEFAULT_SMTP_TIMEOUT_MS;
+    const asyncDispatch =
+      environment.PASSWORD_RESET_SMTP_ASYNC !== undefined
+        ? environment.PASSWORD_RESET_SMTP_ASYNC.trim().toLowerCase() === 'true'
+        : isProduction;
+
     return new SmtpPasswordResetMailer({
       host,
       port,
       from,
-      secure: environment.PASSWORD_RESET_SMTP_SECURE === 'true' || port === 465,
+      secure,
+      requireTLS,
+      timeoutMs,
+      asyncDispatch,
       user: environment.PASSWORD_RESET_SMTP_USER?.trim() || undefined,
       pass: environment.PASSWORD_RESET_SMTP_PASS || undefined,
     });
+  }
+
+  if (isProduction) {
+    throw new Error(`Unsupported PASSWORD_RESET_MAILER: ${mode}`);
   }
   return {
     async sendResetCode() {

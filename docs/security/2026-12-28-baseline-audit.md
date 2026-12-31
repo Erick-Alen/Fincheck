@@ -19,6 +19,7 @@ None confirmed. H1 becomes Critical if the Microsoft check below shows the email
 > - `L3` and `M3` remediated in PR 1.2 (see [ADR-0006](../adr/0006-refresh-token-rotation-and-csp.md) and `.specs/features/refresh-token-rotation-csp/plan.md`).
 > - Persistent append-only audit trail (`audit_logs`) implemented in PR 1.3 (see [ADR-0007](../adr/0007-append-only-audit-log.md) and `.specs/features/audit-log/plan.md`).
 > - `M4`, `L5`, `L6`, and `L7` remediated in PR 1.4 (see [ADR-0008](../adr/0008-chat-audio-dos-and-quota-hardening.md) and `.specs/features/chat-audio-dos-hardening/plan.md`).
+> - `M5`, `L2`, and `L4` remediated in PR 1.5 (see [ADR-0009](../adr/0009-smtp-mailer-hardening.md)).
 
 **H1. A Microsoft sign-in can take over an existing account through an untrusted email claim**
 - **Code:**
