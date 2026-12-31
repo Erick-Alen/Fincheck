@@ -256,23 +256,20 @@ describe.runIf(hasDb)('statement-http', () => {
 
     // Absent, expired, revoked-during-grace, and past-purge tokens all return 401 on all 5 routes
     for (const auth of [undefined, expiredToken, revokedToken, pastPurgeUser.token]) {
-      const reqGetList = http().get('/imports/statements');
-      const reqGetDetail = http().get(`/imports/statements/${batchId}`);
-      const reqPost = http().post('/imports/statements');
-      const reqPatch = http().patch(`/imports/statements/${batchId}/items/${itemId}`).send({ revision: 0, skip: true });
-      const reqCommit = http().post(`/imports/statements/${batchId}/commit`).send({ confirm: true, revision: 0 });
-      if (auth) {
-        reqGetList.set('Authorization', auth);
-        reqGetDetail.set('Authorization', auth);
-        reqPost.set('Authorization', auth);
-        reqPatch.set('Authorization', auth);
-        reqCommit.set('Authorization', auth);
+      const factories = [
+        () => http().get('/imports/statements'),
+        () => http().get(`/imports/statements/${batchId}`),
+        () => http().post('/imports/statements'),
+        () => http().patch(`/imports/statements/${batchId}/items/${itemId}`).send({ revision: 0, skip: true }),
+        () => http().post(`/imports/statements/${batchId}/commit`).send({ confirm: true, revision: 0 }),
+      ];
+      for (const createReq of factories) {
+        const req = createReq();
+        if (auth) {
+          req.set('Authorization', auth);
+        }
+        await req.expect(401);
       }
-      await reqGetList.expect(401);
-      await reqGetDetail.expect(401);
-      await reqPost.expect(401);
-      await reqPatch.expect(401);
-      await reqCommit.expect(401);
     }
 
     // Active grace token: 200 on reads, 403 ACCOUNT_PENDING_DELETION on mutations
