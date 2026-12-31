@@ -167,17 +167,24 @@ describe('Chat transcription route', () => {
 
     expect(transcribe).not.toHaveBeenCalled();
 
-    transcribe.mockResolvedValueOnce('   ');
+    // M4: the 6 invalid attempts above consumed userId's per-minute quota before decode.
     await request(app.getHttpServer())
       .post(route)
       .set('Authorization', token)
+      .attach('audio', makeWebmClip({ seconds: 1 }), { filename: 'quota-hit.webm', contentType: 'audio/webm' })
+      .expect(429);
+
+    transcribe.mockResolvedValueOnce('   ');
+    await request(app.getHttpServer())
+      .post(route)
+      .set('Authorization', otherToken)
       .attach('audio', makeWebmClip({ seconds: 1 }), { filename: 'blank.webm', contentType: 'audio/webm' })
       .expect(400);
 
     transcribe.mockResolvedValueOnce('Clipe exato no limite de trinta segundos.');
     const boundaryRes = await request(app.getHttpServer())
       .post(route)
-      .set('Authorization', token)
+      .set('Authorization', otherToken)
       .attach('audio', makeWebmClip({ seconds: 30 }), { filename: 'boundary.webm', contentType: 'audio/webm' })
       .expect(200);
     expect(boundaryRes.body).toEqual({ text: 'Clipe exato no limite de trinta segundos.' });

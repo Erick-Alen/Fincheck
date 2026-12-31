@@ -3,6 +3,7 @@ import { PrismaService } from 'src/shared/database/prisma.service';
 import { categoryLabel, categoryMatchesName } from '../categories/default-categories';
 import { resolveExpenseDate } from './expense-date';
 import { ExpenseDraft } from './expense-intent';
+import { assertPendingProposalCap } from './proposal-quota';
 
 const maxChoices = 5;
 const formatBrl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -93,6 +94,7 @@ export async function prepareExpenseDeletion(
   }
 
   const expense = matches[0];
+  await assertPendingProposalCap(prisma, userId, 1);
   const amountCents = Math.round(expense.value * 100);
   const proposal = await prisma.expenseChatProposal.create({
     data: {

@@ -1,14 +1,61 @@
-import { BadRequestException } from '@nestjs/common';
-import { spawn } from 'node:child_process';
+import {
+  BadRequestException,
+  GatewayTimeoutException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
 import type { SupportedAudioMime } from './speech-transcriber';
 
-export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+export const DEFAULT_MAX_AUDIO_BYTES = 5 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = DEFAULT_MAX_AUDIO_BYTES;
 export const SAMPLE_RATE = 16_000;
 export const BYTES_PER_SECOND = SAMPLE_RATE * 2;
 export const MAX_DURATION_MS = 30_000;
 export const MAX_PCM_BYTES = 30 * BYTES_PER_SECOND;
+export const DEFAULT_DECODE_TIMEOUT_MS = 10_000;
+export const DEFAULT_MAX_CONCURRENT_DECODERS = 4;
 
 const MP4_BRANDS = new Set(['isom', 'iso2', 'mp41', 'mp42', 'M4A ', 'M4B ', 'dash', 'f4v ']);
+
+let activeDecoders = 0;
+
+export function parsePositiveIntEnv(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function getMaxAudioBytes(): number {
+  return parsePositiveIntEnv(process.env.EXPENSE_CHAT_STT_MAX_AUDIO_BYTES, DEFAULT_MAX_AUDIO_BYTES);
+}
+
+export function getDecodeTimeoutMs(): number {
+  return parsePositiveIntEnv(process.env.EXPENSE_CHAT_STT_DECODE_TIMEOUT_MS, DEFAULT_DECODE_TIMEOUT_MS);
+}
+
+export function getMaxConcurrentTranscriptions(): number {
+  return parsePositiveIntEnv(process.env.EXPENSE_CHAT_STT_MAX_CONCURRENT, DEFAULT_MAX_CONCURRENT_DECODERS);
+}
+
+export class AudioDecodeTimeoutException extends GatewayTimeoutException {
+  constructor() {
+    super('Audio decoding timed out.');
+  }
+}
+
+export type DecoderSpawnFn = (
+  command: string,
+  args: readonly string[],
+  options: { stdio: ['pipe', 'pipe', 'ignore'] },
+) => Pick<ChildProcessByStdio<Writable, Readable, null>, 'stdin' | 'stdout' | 'kill' | 'on'>;
+
+export interface DecodePcmOptions {
+  mimeType?: SupportedAudioMime;
+  timeoutMs?: number;
+  maxConcurrent?: number;
+  spawnFn?: DecoderSpawnFn;
+}
 
 export function normalizeSupportedMime(contentType?: string): SupportedAudioMime | undefined {
   const base = contentType?.split(';')[0]?.trim().toLowerCase();
@@ -54,22 +101,66 @@ function hasAudibleSignal(pcm16k: Buffer): boolean {
   return peak >= 64 && rms >= 8;
 }
 
-function runDecoder(command: string, args: string[], audio: Buffer, signal?: AbortSignal): Promise<Buffer> {
+function gstArgsForMime(mimeType?: SupportedAudioMime): string[] {
+  const demuxer =
+    mimeType === 'audio/webm'
+      ? ['matroskademux', '!', 'decodebin']
+      : mimeType === 'audio/mp4'
+        ? ['qtdemux', '!', 'decodebin']
+        : ['decodebin'];
+
+  return [
+    '-q', 'fdsrc', 'fd=0', '!', ...demuxer, '!', 'audioconvert', '!', 'audioresample',
+    '!', `audio/x-raw,format=S16LE,channels=1,rate=${SAMPLE_RATE}`, '!', 'fdsink', 'fd=1',
+  ];
+}
+
+function ffmpegArgsForMime(mimeType?: SupportedAudioMime): string[] {
+  const formatArgs =
+    mimeType === 'audio/webm'
+      ? ['-f', 'matroska']
+      : mimeType === 'audio/mp4'
+        ? ['-f', 'mp4']
+        : [];
+
+  return [
+    '-v', 'error', ...formatArgs, '-i', 'pipe:0', '-f', 's16le', '-ac', '1', '-ar', String(SAMPLE_RATE), 'pipe:1',
+  ];
+}
+
+function runDecoder(
+  command: string,
+  args: string[],
+  audio: Buffer,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  spawnFn: DecoderSpawnFn,
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const wipeChunks = () => {
       for (const chunk of chunks) chunk.fill(0);
       chunks.length = 0;
     };
 
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    const child = spawnFn(command, args, { stdio: ['pipe', 'pipe', 'ignore'] });
 
     const finishError = (err: Error) => {
       if (settled) return;
       settled = true;
+      cleanup();
       wipeChunks();
       try { child.kill('SIGKILL'); } catch { /* noop */ }
       reject(err);
@@ -82,8 +173,12 @@ function runDecoder(command: string, args: string[], audio: Buffer, signal?: Abo
     }
     signal?.addEventListener('abort', onAbort, { once: true });
 
+    timer = setTimeout(() => {
+      finishError(new AudioDecodeTimeoutException());
+    }, timeoutMs);
+    timer.unref?.();
+
     child.on('error', err => {
-      signal?.removeEventListener('abort', onAbort);
       finishError(err);
     });
 
@@ -97,15 +192,14 @@ function runDecoder(command: string, args: string[], audio: Buffer, signal?: Abo
       totalBytes += chunk.length;
       chunks.push(chunk);
       if (totalBytes > MAX_PCM_BYTES + BYTES_PER_SECOND) {
-        signal?.removeEventListener('abort', onAbort);
         finishError(new BadRequestException('Audio exceeds the 30-second limit.'));
       }
     });
 
     child.on('close', code => {
-      signal?.removeEventListener('abort', onAbort);
       if (settled) return;
       settled = true;
+      cleanup();
       if (code !== 0 || totalBytes < 2) {
         wipeChunks();
         reject(new BadRequestException('Audio could not be decoded.'));
@@ -123,31 +217,51 @@ function runDecoder(command: string, args: string[], audio: Buffer, signal?: Abo
 export async function decodeAndValidatePcm16k(
   audio: Buffer,
   signal?: AbortSignal,
+  options: DecodePcmOptions = {},
 ): Promise<{ pcm16k: Buffer; durationMs: number }> {
+  const maxConcurrent = options.maxConcurrent ?? getMaxConcurrentTranscriptions();
+  if (activeDecoders >= maxConcurrent) {
+    throw new ServiceUnavailableException('Transcription service is busy. Try again shortly.');
+  }
+
+  const timeoutMs = options.timeoutMs ?? getDecodeTimeoutMs();
+  const spawnFn = options.spawnFn ?? spawn;
+
+  activeDecoders += 1;
   let pcm16k: Buffer;
   try {
-    pcm16k = await runDecoder(
-      'gst-launch-1.0',
-      [
-        '-q', 'fdsrc', 'fd=0', '!', 'decodebin', '!', 'audioconvert', '!', 'audioresample',
-        '!', `audio/x-raw,format=S16LE,channels=1,rate=${SAMPLE_RATE}`, '!', 'fdsink', 'fd=1',
-      ],
-      audio,
-      signal,
-    );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+    try {
       pcm16k = await runDecoder(
-        'ffmpeg',
-        ['-v', 'error', '-i', 'pipe:0', '-f', 's16le', '-ac', '1', '-ar', String(SAMPLE_RATE), 'pipe:1'],
+        'gst-launch-1.0',
+        gstArgsForMime(options.mimeType),
         audio,
         signal,
+        timeoutMs,
+        spawnFn,
       );
-    } else if (error instanceof BadRequestException) {
-      throw error;
-    } else {
-      throw new BadRequestException('Audio could not be decoded.');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        pcm16k = await runDecoder(
+          'ffmpeg',
+          ffmpegArgsForMime(options.mimeType),
+          audio,
+          signal,
+          timeoutMs,
+          spawnFn,
+        );
+      } else if (
+        error instanceof BadRequestException ||
+        error instanceof AudioDecodeTimeoutException ||
+        error instanceof GatewayTimeoutException ||
+        error instanceof ServiceUnavailableException
+      ) {
+        throw error;
+      } else {
+        throw new BadRequestException('Audio could not be decoded.');
+      }
     }
+  } finally {
+    activeDecoders = Math.max(0, activeDecoders - 1);
   }
 
   if (pcm16k.length > MAX_PCM_BYTES) {
