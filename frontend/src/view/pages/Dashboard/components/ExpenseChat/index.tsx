@@ -1,20 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Cross2Icon } from '@radix-ui/react-icons';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import { formatDate } from '@/app/utils/formatDate';
 import { QUERY_KEYS } from '@/app/config/constants';
 import { useAuth } from '@/app/hooks/useAuth';
+import {
+  CopilotStreamHttpError,
+  CopilotStreamProtocolError,
+} from '@/app/services/copilotStream';
 import { expenseChatService } from '@/app/services/expenseChatService';
 import type {
   ActionProposal,
   ActionSelection,
   ChatReply,
   ChatRow,
+  ChatTurn,
   Clarification,
+  CopilotInsightCard,
   DashboardChatReply,
   ExpenseDraft,
   ExpenseProposal,
@@ -27,6 +33,13 @@ import { Button } from '@/view/components/Button';
 import { NewAccountForm } from '../../modals/NewAccountModal/NewAccountForm';
 import { useDashboard } from '../DashboardContext/useDashboardContext';
 import { ExpenseDetailsForm } from './ExpenseDetailsForm';
+import {
+  formatAssistantSummary,
+  formatCopilotMoney,
+  formatUserSummary,
+  insightCardKey,
+  mergeInsightCards,
+} from './copilotHelpers';
 
 type Entry = { speaker: 'user' | 'assistant'; text: string; rows?: ChatRow[] };
 type Proposal = ExpenseProposal | ActionProposal;
@@ -141,6 +154,66 @@ function ProposalPreview({ proposal }: { proposal: Proposal }) {
   );
 }
 
+function InsightCards({
+  cards,
+  valuesVisible,
+}: {
+  cards: CopilotInsightCard[];
+  valuesVisible: boolean;
+}) {
+  if (!cards.length) return null;
+  return (
+    <section aria-label='Proactive spending insights' className='space-y-2'>
+      {cards.map(card => (
+        <div
+          key={insightCardKey(card)}
+          className='rounded-2xl border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/70 dark:bg-teal-950/40 px-3 py-2 text-xs text-gray-800 dark:text-gray-100'
+        >
+          {card.kind === 'budget' && (
+            <p>
+              <span className='font-semibold'>
+                {card.status === 'exceeded' ? 'Budget exceeded' : 'Budget warning'} ({card.month}):
+              </span>{' '}
+              {card.categoryName} at {card.utilizationPercent}% (
+              {formatCopilotMoney(card.spent, valuesVisible)} of{' '}
+              {formatCopilotMoney(card.monthlyLimit, valuesVisible)})
+            </p>
+          )}
+          {card.kind === 'spike' && (
+            <p>
+              <span className='font-semibold'>
+                Spending up {card.increasePercent}% ({card.month} vs {card.previousMonth}):
+              </span>{' '}
+              {formatCopilotMoney(card.currentOutcome, valuesVisible)} vs{' '}
+              {formatCopilotMoney(card.previousOutcome, valuesVisible)}
+            </p>
+          )}
+          {card.kind === 'unbudgeted' && (
+            <p>
+              <span className='font-semibold'>Top unbudgeted category ({card.month}):</span>{' '}
+              {card.categoryName} · {formatCopilotMoney(card.total, valuesVisible)}
+            </p>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function extractErrorStatus(failure: unknown): { status?: number; code?: string } {
+  if (failure instanceof CopilotStreamHttpError) {
+    return { status: failure.status, code: failure.code };
+  }
+  if (failure instanceof CopilotStreamProtocolError) {
+    return { code: failure.code };
+  }
+  if (isAxiosError(failure)) {
+    const data = failure.response?.data as { code?: string } | undefined;
+    return { status: failure.response?.status, code: data?.code };
+  }
+  return {};
+}
+
 type ExpenseChatProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -152,6 +225,16 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [editing, setEditing] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [historyTurns, setHistoryTurns] = useState<ChatTurn[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [revision, setRevision] = useState<number>(0);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [confirmClearId, setConfirmClearId] = useState<string | null>(null);
+  const [clearingSession, setClearingSession] = useState(false);
+  const [loadingSession, setLoadingSession] = useState(false);
+  const [streamDelta, setStreamDelta] = useState<string>('');
+  const [streamInsights, setStreamInsights] = useState<CopilotInsightCard[]>([]);
   const [followUp, setFollowUp] = useState<Clarification | ExpenseSelection | ActionSelection | DashboardChatReply>();
   const [proposal, setProposal] = useState<Proposal>();
   const [queueState, setQueueState] = useState<QueueState>();
@@ -160,10 +243,15 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const [dictation, setDictation] = useState<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState(30);
   const [error, setError] = useState('');
+
   const conversation = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
   const messageRef = useRef(message);
   messageRef.current = message;
+  const sessionRef = useRef<{ id: string | null; revision: number }>({ id: null, revision: 0 });
+  sessionRef.current = { id: sessionId, revision };
+  const streamAbortRef = useRef<AbortController>();
+  const streamSeqRef = useRef(0);
   const attemptRef = useRef(0);
   const canceledAttemptRef = useRef<number>();
   const streamRef = useRef<MediaStream>();
@@ -171,14 +259,49 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const abortRef = useRef<AbortController>();
   const stopTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const tickTimerRef = useRef<ReturnType<typeof setInterval>>();
+
   const queryClient = useQueryClient();
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const navigate = useNavigate();
-  const { setAmountsVisible, setIsFiltersModalOpen } = useDashboard();
+  const { setAmountsVisible, setIsFiltersModalOpen, valuesVisible } = useDashboard();
+
+  const ownerKey = user?.email ?? '';
+  const isPendingDeletion = Boolean(user?.deletedAt);
+  const timeZone = useMemo(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    [],
+  );
+
   const clarification = followUp?.kind === 'clarification' ? followUp : undefined;
   const selection = followUp?.kind === 'expense_selection' ? followUp : undefined;
   const deleting = proposal?.action.startsWith('DELETE_');
   const dictating = dictation !== 'idle';
+
+  const insightsQuery = useQuery({
+    queryKey: [...QUERY_KEYS.COPILOT_INSIGHTS, ownerKey, timeZone],
+    queryFn: () => expenseChatService.getInsights(timeZone),
+    enabled: open && Boolean(ownerKey),
+    retry: false,
+  });
+
+  const sessionsQuery = useQuery({
+    queryKey: [...QUERY_KEYS.COPILOT_SESSIONS, ownerKey, historyPage],
+    queryFn: () => expenseChatService.listSessions(historyPage, 20),
+    enabled: open && Boolean(ownerKey),
+    retry: false,
+  });
+
+  const visibleInsights = useMemo(
+    () => mergeInsightCards(insightsQuery.data?.items ?? [], streamInsights),
+    [insightsQuery.data?.items, streamInsights],
+  );
+
+  const abortActiveStream = useCallback(() => {
+    streamSeqRef.current += 1;
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = undefined;
+    setStreamDelta('');
+  }, []);
 
   function clearDictationTimers() {
     if (stopTimerRef.current) {
@@ -198,7 +321,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     }
   }
 
-  function abandonDictation() {
+  const abandonDictation = useCallback(() => {
     const activeAttempt = attemptRef.current;
     attemptRef.current += 1;
     canceledAttemptRef.current = activeAttempt;
@@ -216,19 +339,52 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     abortRef.current?.abort();
     abortRef.current = undefined;
     setDictation('idle');
-  }
+  }, []);
+
+  const resetConversationState = useCallback(() => {
+    abortActiveStream();
+    abandonDictation();
+    setSessionId(null);
+    setRevision(0);
+    sessionRef.current = { id: null, revision: 0 };
+    setEntries([]);
+    setHistoryTurns([]);
+    setStreamInsights([]);
+    setFollowUp(undefined);
+    setProposal(undefined);
+    setQueueState(undefined);
+    setPendingAccountStep(undefined);
+    setEditing(false);
+    setCreatingAccount(false);
+    setConfirmClearId(null);
+    setPending(undefined);
+    setMessage('');
+    setError('');
+  }, [abortActiveStream, abandonDictation]);
+
+  // Reset all owner-scoped local state when identity changes or signs out.
+  const prevOwnerRef = useRef(ownerKey);
+  useEffect(() => {
+    if (prevOwnerRef.current !== ownerKey) {
+      prevOwnerRef.current = ownerKey;
+      resetConversationState();
+      setShowHistory(false);
+      setHistoryPage(1);
+    }
+  }, [ownerKey, resetConversationState]);
 
   useEffect(() => {
     if (!open) {
+      abortActiveStream();
       abandonDictation();
+      setPending(undefined);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, abortActiveStream, abandonDictation]);
 
   useEffect(() => () => {
+    abortActiveStream();
     abandonDictation();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [abortActiveStream, abandonDictation]);
 
   function stopDictation() {
     clearDictationTimers();
@@ -239,7 +395,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   }
 
   async function startDictation() {
-    if (pending || dictation !== 'idle') {
+    if (pending || dictation !== 'idle' || isPendingDeletion) {
       return;
     }
     const supportedMime = pickSupportedAudioMime();
@@ -395,10 +551,17 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     if (log) {
       log.scrollTop = log.scrollHeight;
     }
-  }, [entries, followUp, proposal, pending, editing]);
+  }, [entries, historyTurns, followUp, proposal, pending, editing, streamDelta]);
 
   function changeOpen(next: boolean) {
-    if (pending || creatingAccount) {
+    if (creatingAccount) {
+      return;
+    }
+    if (!next && pending === 'message') {
+      abortActiveStream();
+      setPending(undefined);
+    }
+    if (!next && pending === 'confirm') {
       return;
     }
     onOpenChange(next);
@@ -420,7 +583,121 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     return false;
   }
 
-  async function consumeReplyChain(initialReply: ChatReply, initialUserLabel?: string, isEditingReply = false) {
+  async function reloadSessionDetail(targetSessionId: string) {
+    abortActiveStream();
+    setLoadingSession(true);
+    setError('');
+    try {
+      const detail = await expenseChatService.getSession(targetSessionId, 1, 20);
+      setSessionId(detail.id);
+      setRevision(detail.revision);
+      sessionRef.current = { id: detail.id, revision: detail.revision };
+      setHistoryTurns(detail.turns);
+      setEntries([]);
+      setFollowUp(undefined);
+      setProposal(undefined);
+      setQueueState(undefined);
+      setPendingAccountStep(undefined);
+      setEditing(false);
+      setShowHistory(false);
+    } catch (failure) {
+      const { status } = extractErrorStatus(failure);
+      if (status === 401) {
+        signOut();
+      } else {
+        setError('Could not load conversation history. Try again.');
+      }
+    } finally {
+      setLoadingSession(false);
+    }
+  }
+
+  async function handleClearSession(targetId: string) {
+    if (clearingSession || isPendingDeletion) return;
+    setClearingSession(true);
+    setError('');
+    try {
+      await expenseChatService.deleteSession(targetId);
+      setConfirmClearId(null);
+      if (sessionRef.current.id === targetId) {
+        resetConversationState();
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSIONS }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSION_DETAIL }),
+      ]);
+    } catch (failure) {
+      const { status } = extractErrorStatus(failure);
+      if (status === 401) {
+        signOut();
+      } else {
+        setError('Could not clear the conversation. Try again.');
+      }
+    } finally {
+      setClearingSession(false);
+    }
+  }
+
+  async function dispatchSessionPrepare(
+    input: Parameters<typeof expenseChatService.prepare>[0],
+    seq: number,
+    signal: AbortSignal,
+  ): Promise<ChatReply> {
+    let activeId = sessionRef.current.id;
+    let activeRev = sessionRef.current.revision;
+
+    if (!activeId) {
+      const created = await expenseChatService.createSession();
+      if (streamSeqRef.current !== seq || signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      activeId = created.id;
+      activeRev = created.revision;
+      setSessionId(activeId);
+      setRevision(activeRev);
+      sessionRef.current = { id: activeId, revision: activeRev };
+    }
+
+    const result = await expenseChatService.prepareInSession(
+      {
+        ...input,
+        sessionId: activeId,
+        expectedRevision: activeRev,
+      },
+      {
+        onDelta: text => {
+          if (streamSeqRef.current === seq && !signal.aborted) {
+            setStreamDelta(text);
+          }
+        },
+        onInsight: card => {
+          if (streamSeqRef.current === seq && !signal.aborted) {
+            setStreamInsights(prev => mergeInsightCards(prev, [card]));
+          }
+        },
+      },
+      signal,
+    );
+
+    if (streamSeqRef.current !== seq || signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    setSessionId(result.sessionId);
+    setRevision(result.revision);
+    sessionRef.current = { id: result.sessionId, revision: result.revision };
+    setStreamDelta('');
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSIONS });
+    return result.reply;
+  }
+
+  async function consumeReplyChain(
+    initialReply: ChatReply,
+    seq: number,
+    signal: AbortSignal,
+    initialUserLabel?: string,
+    isEditingReply = false,
+  ) {
     let reply = initialReply;
     let userLabel = initialUserLabel;
     let editingFlag = isEditingReply;
@@ -448,14 +725,18 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
 
       if (autoAdvance && reply.remainingSteps && reply.remainingSteps.length > 0 && reply.stepProgress) {
         const [nextQueued, ...restQueued] = reply.remainingSteps;
-        reply = await expenseChatService.prepare({
-          queuedStep: nextQueued,
-          remainingSteps: restQueued,
-          stepProgress: {
-            current: reply.stepProgress.current + 1,
-            total: reply.stepProgress.total,
+        reply = await dispatchSessionPrepare(
+          {
+            queuedStep: nextQueued,
+            remainingSteps: restQueued,
+            stepProgress: {
+              current: reply.stepProgress.current + 1,
+              total: reply.stepProgress.total,
+            },
           },
-        });
+          seq,
+          signal,
+        );
         continue;
       }
 
@@ -485,46 +766,81 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   }
 
   async function prepare(input: { label?: string; message?: string; draft?: ExpenseDraft; deleteExpenseId?: string }) {
-    if (pending || (proposal && !editing && !(proposal.action === 'CREATE_EXPENSE' && input.message))) {
+    if (isPendingDeletion || pending || (proposal && !editing && !(proposal.action === 'CREATE_EXPENSE' && input.message))) {
       return;
     }
 
+    const seq = streamSeqRef.current + 1;
+    streamSeqRef.current = seq;
+    const controller = new AbortController();
+    streamAbortRef.current = controller;
+
     setPending('message');
+    setStreamDelta('');
     setError('');
     try {
       const activeQueue = queueState;
       const completingQueuedAccount = Boolean(pendingAccountStep && input.message);
-      const reply = await expenseChatService.prepare({
-        correction: proposal?.action === 'CREATE_EXPENSE' && Boolean(input.message) ? true : undefined,
-        message: input.message,
-        draft: completingQueuedAccount ? undefined : input.draft,
-        missingField: completingQueuedAccount || input.deleteExpenseId ? undefined : clarification?.field,
-        deleteExpenseId: input.deleteExpenseId,
-        ...(completingQueuedAccount ? { queuedStep: pendingAccountStep } : {}),
-        ...(activeQueue
-          ? {
-              stepProgress: activeQueue.stepProgress,
-              remainingSteps: activeQueue.remainingSteps,
-            }
-          : {}),
-      });
-      await consumeReplyChain(reply, input.label, editing);
+      const reply = await dispatchSessionPrepare(
+        {
+          correction: proposal?.action === 'CREATE_EXPENSE' && Boolean(input.message) ? true : undefined,
+          message: input.message,
+          draft: completingQueuedAccount ? undefined : input.draft,
+          missingField: completingQueuedAccount || input.deleteExpenseId ? undefined : clarification?.field,
+          deleteExpenseId: input.deleteExpenseId,
+          ...(completingQueuedAccount ? { queuedStep: pendingAccountStep } : {}),
+          ...(activeQueue
+            ? {
+                stepProgress: activeQueue.stepProgress,
+                remainingSteps: activeQueue.remainingSteps,
+              }
+            : {}),
+        },
+        seq,
+        controller.signal,
+      );
+      await consumeReplyChain(reply, seq, controller.signal, input.label, editing);
     } catch (failure) {
-      const status = isAxiosError(failure) ? failure.response?.status : undefined;
+      if (streamSeqRef.current !== seq) {
+        return;
+      }
+      setStreamDelta('');
+      if (failure instanceof DOMException && failure.name === 'AbortError') {
+        setError('Response stopped.');
+        if (sessionRef.current.id) {
+          void reloadSessionDetail(sessionRef.current.id);
+        }
+        return;
+      }
+      const { status, code } = extractErrorStatus(failure);
       if (status === 401) {
         signOut();
+      } else if (status === 409 || code === 'STALE_SESSION') {
+        setError('Conversation updated elsewhere. Reloaded latest state.');
+        if (sessionRef.current.id) {
+          void reloadSessionDetail(sessionRef.current.id);
+        }
+      } else if (status === 429 || code === 'RATE_LIMITED') {
+        setError('Message limit reached. Try again shortly.');
+      } else if (failure instanceof CopilotStreamProtocolError) {
+        setError('Connection interrupted. Reloaded latest state.');
+        if (sessionRef.current.id) {
+          void reloadSessionDetail(sessionRef.current.id);
+        }
       } else {
-        setError(status === 429
-          ? 'Message limit reached. Try again shortly.'
-          : 'Could not prepare the expense. Try again.');
+        setError('Could not prepare the expense. Try again.');
       }
     } finally {
-      setPending(undefined);
+      if (streamSeqRef.current === seq) {
+        streamAbortRef.current = undefined;
+        setPending(undefined);
+        setStreamDelta('');
+      }
     }
   }
 
   async function confirm() {
-    if (!proposal || pending || editing) {
+    if (!proposal || pending || editing || isPendingDeletion) {
       return;
     }
     const activeProposal = proposal;
@@ -542,6 +858,10 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.TRANSACTIONS }),
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.BANK_ACCOUNTS }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.ANALYTICS }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_INSIGHTS }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSIONS }),
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSION_DETAIL }),
       ]);
 
       if (activeQueue && activeQueue.remainingSteps.length > 0) {
@@ -550,23 +870,35 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
           current: activeQueue.stepProgress.current + 1,
           total: activeQueue.stepProgress.total,
         };
+        const seq = streamSeqRef.current + 1;
+        streamSeqRef.current = seq;
+        const controller = new AbortController();
+        streamAbortRef.current = controller;
         setPending('message');
         try {
-          const nextReply = await expenseChatService.prepare({
-            queuedStep: nextQueued,
-            remainingSteps: restQueued,
-            stepProgress: nextProgress,
-          });
-          await consumeReplyChain(nextReply);
+          const nextReply = await dispatchSessionPrepare(
+            {
+              queuedStep: nextQueued,
+              remainingSteps: restQueued,
+              stepProgress: nextProgress,
+            },
+            seq,
+            controller.signal,
+          );
+          await consumeReplyChain(nextReply, seq, controller.signal);
         } catch (nextFailure) {
           setQueueState(undefined);
-          const nextStatus = isAxiosError(nextFailure) ? nextFailure.response?.status : undefined;
-          if (nextStatus === 401) {
+          const { status, code } = extractErrorStatus(nextFailure);
+          if (status === 401) {
             signOut();
           } else {
-            setError(nextStatus === 429
+            setError(status === 429 || code === 'RATE_LIMITED'
               ? 'Message limit reached. Try again shortly.'
               : 'Could not prepare the expense. Try again.');
+          }
+        } finally {
+          if (streamSeqRef.current === seq) {
+            streamAbortRef.current = undefined;
           }
         }
       } else {
@@ -612,7 +944,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (dictating) {
+    if (dictating || isPendingDeletion) {
       return;
     }
     const text = message.trim();
@@ -630,7 +962,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
 
   const countdown = `0:${String(remainingSeconds).padStart(2, '0')}`;
 
-  const composer = (
+  const composer = !isPendingDeletion && (
     <form onSubmit={submit} className='flex flex-wrap items-center gap-2'>
       <input ref={composerInputRef} aria-label='Describe your request'
         placeholder={proposal ? 'Describe a correction' : 'Describe your request'} value={message} maxLength={MAX_MESSAGE_LENGTH}
@@ -657,6 +989,10 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     </form>
   );
 
+  const totalSessionPages = sessionsQuery.data
+    ? Math.max(1, Math.ceil(sessionsQuery.data.total / sessionsQuery.data.pageSize))
+    : 1;
+
   return (
     <Dialog.Root open={open} onOpenChange={changeOpen}>
       <Dialog.Portal>
@@ -665,189 +1001,371 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
           event.preventDefault();
           returnFocusRef.current?.focus();
         }} className='fixed left-1/2 top-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-3xl bg-white dark:bg-gray-900 dark:border dark:border-gray-800 p-5 shadow-xl sm:p-6'>
-          <div className='flex items-center justify-between gap-4'>
+          <div className='flex items-center justify-between gap-2'>
             <Dialog.Title className='text-lg font-bold text-gray-900 dark:text-gray-100'>Fincheck chat</Dialog.Title>
-            <Dialog.Close aria-label='Close chat' className='rounded-lg p-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800' disabled={!!pending || creatingAccount}>
-              <Cross2Icon />
-            </Dialog.Close>
+            <div className='flex items-center gap-1'>
+              <Button
+                type='button'
+                variant='ghost'
+                aria-expanded={showHistory}
+                className='h-8 px-2.5 text-xs'
+                onClick={() => {
+                  setConfirmClearId(null);
+                  setShowHistory(prev => !prev);
+                }}
+              >
+                History
+              </Button>
+              <Button
+                type='button'
+                variant='ghost'
+                className='h-8 px-2.5 text-xs'
+                onClick={() => {
+                  resetConversationState();
+                  setShowHistory(false);
+                }}
+              >
+                New chat
+              </Button>
+              <Dialog.Close aria-label='Close chat' className='rounded-lg p-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800' disabled={pending === 'confirm' || creatingAccount}>
+                <Cross2Icon />
+              </Dialog.Close>
+            </div>
           </div>
           <Dialog.Description className='sr-only'>View or manage accounts and transactions. Review any changes before confirming.</Dialog.Description>
 
-          <div ref={conversation} role='log' aria-label='Expense conversation' hidden={editing} className='min-h-24 space-y-2 overflow-y-auto'>
-            {!entries.length && <p className='rounded-2xl bg-gray-50 dark:bg-gray-800 p-3 text-sm text-gray-700 dark:text-gray-300'>
-              Try “I spent R$ 45,90 on lunch yesterday” or “How much did I spend last month?”
-            </p>}
-            {entries.map((entry, index) => (
-              <div key={index} className={`w-fit max-w-full break-words rounded-2xl px-3 py-2 text-sm ${entry.speaker === 'user' ? 'ml-auto bg-teal-900 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-100'}`}>
-                <p>{entry.text}</p>
-                {!!entry.rows?.length && (
-                  <ul className='mt-2 divide-y divide-gray-200 dark:divide-gray-700'>
-                    {entry.rows.map((row, rowIndex) => (
-                      <li key={rowIndex} className='py-1'>
-                        <p className='font-medium'>{row.label}</p>
-                        {row.detail && (
-                          <p className='text-xs'>
-                            {row.label === 'Color' && /^#[0-9a-f]{6}$/i.test(row.detail)
-                              ? <ColorBadge hex={row.detail} />
-                              : row.detail}
-                          </p>
+          {isPendingDeletion && (
+            <p role='status' className='rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 px-3 py-2 text-xs text-amber-900 dark:text-amber-200'>
+              Account scheduled for deletion (read-only mode). You can browse conversation history and insights, but sending messages and making changes are disabled.
+            </p>
+          )}
+
+          {showHistory ? (
+            <div className='min-h-24 space-y-3 overflow-y-auto'>
+              {sessionsQuery.isLoading && (
+                <p role='status' className='text-sm text-gray-600 dark:text-gray-300'>Loading history…</p>
+              )}
+              {sessionsQuery.isError && (
+                <div className='flex items-center justify-between rounded-2xl bg-red-50 dark:bg-red-950/40 p-3 text-sm text-red-700 dark:text-red-300'>
+                  <span>Could not load conversation history.</span>
+                  <Button type='button' variant='ghost' className='h-8 px-3 text-xs' onClick={() => void sessionsQuery.refetch()}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+              {sessionsQuery.isSuccess && sessionsQuery.data.items.length === 0 && (
+                <p className='rounded-2xl bg-gray-50 dark:bg-gray-800 p-3 text-sm text-gray-700 dark:text-gray-300'>
+                  No saved conversations yet.
+                </p>
+              )}
+              {sessionsQuery.isSuccess && sessionsQuery.data.items.length > 0 && (
+                <ul className='space-y-2'>
+                  {sessionsQuery.data.items.map(item => (
+                    <li key={item.id} className='rounded-2xl border border-gray-200 dark:border-gray-800 p-3'>
+                      <div className='flex items-center justify-between gap-2'>
+                        <button
+                          type='button'
+                          className='min-w-0 flex-1 text-left text-sm font-medium text-gray-900 dark:text-gray-100 hover:underline'
+                          disabled={loadingSession}
+                          onClick={() => void reloadSessionDetail(item.id)}
+                        >
+                          <span className='block truncate'>
+                            Conversation · {item.revision} {item.revision === 1 ? 'turn' : 'turns'}
+                          </span>
+                          <span className='block text-xs font-normal text-gray-500 dark:text-gray-400'>
+                            Updated {new Date(item.updatedAt).toLocaleString()}
+                          </span>
+                        </button>
+                        {!isPendingDeletion && (
+                          <Button
+                            type='button'
+                            variant='ghost'
+                            className='h-8 px-2.5 text-xs text-red-700 dark:text-red-400'
+                            onClick={() => setConfirmClearId(item.id)}
+                          >
+                            Clear
+                          </Button>
                         )}
+                      </div>
+                      {confirmClearId === item.id && !isPendingDeletion && (
+                        <div className='mt-2 flex items-center justify-between gap-2 rounded-xl bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs'>
+                          <span className='font-medium text-red-800 dark:text-red-200'>Clear conversation?</span>
+                          <div className='flex items-center gap-1.5'>
+                            <Button type='button' variant='ghost' className='h-7 px-2 text-xs' onClick={() => setConfirmClearId(null)}>
+                              Cancel
+                            </Button>
+                            <Button
+                              type='button'
+                              variant='danger'
+                              className='h-7 px-2.5 text-xs'
+                              isPending={clearingSession}
+                              onClick={() => void handleClearSession(item.id)}
+                            >
+                              Confirm clear
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {sessionsQuery.isSuccess && totalSessionPages > 1 && (
+                <div className='flex items-center justify-between text-xs text-gray-600 dark:text-gray-400'>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    className='h-8 px-2.5 text-xs'
+                    disabled={historyPage <= 1}
+                    onClick={() => setHistoryPage(p => Math.max(1, p - 1))}
+                  >
+                    Newer
+                  </Button>
+                  <span>Page {historyPage} of {totalSessionPages}</span>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    className='h-8 px-2.5 text-xs'
+                    disabled={historyPage >= totalSessionPages}
+                    onClick={() => setHistoryPage(p => Math.min(totalSessionPages, p + 1))}
+                  >
+                    Older
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {insightsQuery.isLoading && (
+                <p role='status' className='text-xs text-gray-500 dark:text-gray-400'>Loading spending insights…</p>
+              )}
+              {insightsQuery.isError && (
+                <div className='flex items-center justify-between rounded-2xl bg-gray-50 dark:bg-gray-800 px-3 py-2 text-xs text-gray-700 dark:text-gray-300'>
+                  <span>Proactive insights are temporarily unavailable.</span>
+                  <Button type='button' variant='ghost' className='h-7 px-2 text-xs' onClick={() => void insightsQuery.refetch()}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+              <InsightCards cards={visibleInsights} valuesVisible={valuesVisible} />
+
+              <div ref={conversation} role='log' aria-label='Expense conversation' hidden={editing} className='min-h-24 space-y-2 overflow-y-auto'>
+                {!entries.length && !historyTurns.length && (
+                  <p className='rounded-2xl bg-gray-50 dark:bg-gray-800 p-3 text-sm text-gray-700 dark:text-gray-300'>
+                    Try “I spent R$ 45,90 on lunch yesterday” or “How much did I spend last month?”
+                  </p>
+                )}
+                {historyTurns.length > 0 && (
+                  <p className='rounded-xl bg-gray-50 dark:bg-gray-800/70 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400'>
+                    Exact wording and unfinished drafts are not saved across reloads. Send a new message to continue.
+                  </p>
+                )}
+                {historyTurns.map(turn => (
+                  <div key={`turn-${turn.revision}`} className='space-y-1.5'>
+                    <div className='ml-auto w-fit max-w-full break-words rounded-2xl bg-teal-900/90 px-3 py-2 text-sm text-white'>
+                      <p>{formatUserSummary(turn.user, valuesVisible)}</p>
+                    </div>
+                    <div className='w-fit max-w-full break-words rounded-2xl bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-800 dark:text-gray-100'>
+                      <p>{formatAssistantSummary(turn.assistant, valuesVisible)}</p>
+                    </div>
+                  </div>
+                ))}
+                {entries.map((entry, index) => (
+                  <div key={index} className={`w-fit max-w-full break-words rounded-2xl px-3 py-2 text-sm ${entry.speaker === 'user' ? 'ml-auto bg-teal-900 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-100'}`}>
+                    <p>{entry.text}</p>
+                    {!!entry.rows?.length && (
+                      <ul className='mt-2 divide-y divide-gray-200 dark:divide-gray-700'>
+                        {entry.rows.map((row, rowIndex) => (
+                          <li key={rowIndex} className='py-1'>
+                            <p className='font-medium'>{row.label}</p>
+                            {row.detail && (
+                              <p className='text-xs'>
+                                {row.label === 'Color' && /^#[0-9a-f]{6}$/i.test(row.detail)
+                                  ? <ColorBadge hex={row.detail} />
+                                  : row.detail}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+                {!isPendingDeletion && clarification?.options?.map(option => (
+                  <Button key={option.id} type='button' variant='ghost' className='max-w-full text-sm' disabled={!!pending}
+                    onClick={() => {
+                      const field = clarification.field === 'accountName' ? 'bankAccountId' : 'categoryId';
+                      void prepare({ label: option.name, draft: { ...clarification.draft, [field]: option.id } });
+                    }}>
+                    {option.name}
+                  </Button>
+                ))}
+                {!isPendingDeletion && clarification?.action === 'create_account' && !creatingAccount && (
+                  <Button type='button' variant='ghost' className='h-9 px-4 text-sm' disabled={!!pending}
+                    onClick={() => setCreatingAccount(true)}>
+                    Create an account
+                  </Button>
+                )}
+                {!isPendingDeletion && selection && (
+                  <ul className='space-y-2'>
+                    {selection.options.map(option => (
+                      <li key={option.id}>
+                        <Button type='button' variant='ghost' className='h-auto w-full flex-col items-start gap-1 px-4 py-2 text-left text-sm'
+                          disabled={!!pending} onClick={() => void prepare({ label: option.name, deleteExpenseId: option.id })}>
+                          <span>{option.name} · {formatBrl.format(option.amountCents / 100)}</span>
+                          <span className='text-xs text-gray-700 dark:text-gray-400'>{formatDate(new Date(`${option.date}T12:00:00Z`), 'UTC')} · {option.account}</span>
+                        </Button>
                       </li>
                     ))}
                   </ul>
                 )}
-              </div>
-            ))}
-            {clarification?.options?.map(option => (
-              <Button key={option.id} type='button' variant='ghost' className='max-w-full text-sm' disabled={!!pending}
-                onClick={() => {
-                  const field = clarification.field === 'accountName' ? 'bankAccountId' : 'categoryId';
-                  void prepare({ label: option.name, draft: { ...clarification.draft, [field]: option.id } });
-                }}>
-                {option.name}
-              </Button>
-            ))}
-            {clarification?.action === 'create_account' && !creatingAccount && (
-              <Button type='button' variant='ghost' className='h-9 px-4 text-sm' disabled={!!pending}
-                onClick={() => setCreatingAccount(true)}>
-                Create an account
-              </Button>
-            )}
-            {selection && (
-              <ul className='space-y-2'>
-                {selection.options.map(option => (
-                  <li key={option.id}>
-                    <Button type='button' variant='ghost' className='h-auto w-full flex-col items-start gap-1 px-4 py-2 text-left text-sm'
-                      disabled={!!pending} onClick={() => void prepare({ label: option.name, deleteExpenseId: option.id })}>
-                      <span>{option.name} · {formatBrl.format(option.amountCents / 100)}</span>
-                      <span className='text-xs text-gray-700 dark:text-gray-400'>{formatDate(new Date(`${option.date}T12:00:00Z`), 'UTC')} · {option.account}</span>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {followUp?.kind === 'action_options' && (
-              <div className='space-y-2'>
-                <ul className='space-y-2'>
-                  {followUp.options.map(option => (
-                    <li key={option.proposalId}>
-                      <Button type='button' variant='ghost' className='h-auto w-full justify-start px-4 py-2 text-left text-sm'
-                        disabled={!!pending} onClick={() => {
-                          const choiceLabel = option.fields.map(readableFieldDetail).join(' · ');
-                          setFollowUp(undefined);
-                          setPendingAccountStep(undefined);
-                          setProposal(option);
-                          setEntries(previous => [
-                            ...previous,
-                            { speaker: 'user', text: choiceLabel },
-                            { speaker: 'assistant', text: option.message },
-                          ]);
-                        }}>
-                        <span className='flex flex-wrap items-center gap-x-1.5 gap-y-0.5'>
-                          {option.fields.map((field, index) => (
-                            <span key={field.label} className='inline-flex items-center gap-1.5'>
-                              {index > 0 && <span aria-hidden='true'>·</span>}
-                              {field.label === 'Color' && /^#[0-9a-f]{6}$/i.test(field.detail)
-                                ? <ColorBadge hex={field.detail} />
-                                : field.detail}
+                {!isPendingDeletion && followUp?.kind === 'action_options' && (
+                  <div className='space-y-2'>
+                    <ul className='space-y-2'>
+                      {followUp.options.map(option => (
+                        <li key={option.proposalId}>
+                          <Button type='button' variant='ghost' className='h-auto w-full justify-start px-4 py-2 text-left text-sm'
+                            disabled={!!pending} onClick={() => {
+                              const choiceLabel = option.fields.map(readableFieldDetail).join(' · ');
+                              setFollowUp(undefined);
+                              setPendingAccountStep(undefined);
+                              setProposal(option);
+                              setEntries(previous => [
+                                ...previous,
+                                { speaker: 'user', text: choiceLabel },
+                                { speaker: 'assistant', text: option.message },
+                              ]);
+                            }}>
+                            <span className='flex flex-wrap items-center gap-x-1.5 gap-y-0.5'>
+                              {option.fields.map((field, index) => (
+                                <span key={field.label} className='inline-flex items-center gap-1.5'>
+                                  {index > 0 && <span aria-hidden='true'>·</span>}
+                                  {field.label === 'Color' && /^#[0-9a-f]{6}$/i.test(field.detail)
+                                    ? <ColorBadge hex={field.detail} />
+                                    : field.detail}
+                                </span>
+                              ))}
                             </span>
-                          ))}
-                        </span>
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-                <Button type='button' variant='ghost' className='h-9 px-4 text-sm' disabled={!!pending} onClick={() => {
-                  const wasQueued = Boolean(queueState);
-                  setFollowUp(undefined);
-                  setProposal(undefined);
-                  setQueueState(undefined);
-                  setPendingAccountStep(undefined);
-                  setMessage('');
-                  setError('');
-                  setEntries(previous => [
-                    ...previous,
-                    { speaker: 'assistant', text: wasQueued ? 'Canceled remaining actions.' : 'Canceled.' },
-                  ]);
-                }}>Cancel</Button>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                    <Button type='button' variant='ghost' className='h-9 px-4 text-sm' disabled={!!pending} onClick={() => {
+                      const wasQueued = Boolean(queueState);
+                      setFollowUp(undefined);
+                      setProposal(undefined);
+                      setQueueState(undefined);
+                      setPendingAccountStep(undefined);
+                      setMessage('');
+                      setError('');
+                      setEntries(previous => [
+                        ...previous,
+                        { speaker: 'assistant', text: wasQueued ? 'Canceled remaining actions.' : 'Canceled.' },
+                      ]);
+                    }}>Cancel</Button>
+                  </div>
+                )}
+                {!isPendingDeletion && followUp?.kind === 'ui_action' && (
+                  <Button type='button' variant='ghost' className='h-auto py-2 text-sm' disabled={!!pending}
+                    onClick={() => runDashboardAction(followUp.action)}>
+                    {followUp.message}
+                  </Button>
+                )}
+                {queueState && (
+                  <p className='w-fit rounded-xl bg-teal-50 dark:bg-teal-950/60 px-3 py-1 text-xs font-semibold text-teal-900 dark:text-teal-300'>
+                    Step {queueState.stepProgress.current} of {queueState.stepProgress.total}
+                  </p>
+                )}
+                {proposal && <ProposalPreview proposal={proposal} />}
               </div>
-            )}
-            {followUp?.kind === 'ui_action' && (
-              <Button type='button' variant='ghost' className='h-auto py-2 text-sm' disabled={!!pending}
-                onClick={() => runDashboardAction(followUp.action)}>
-                {followUp.message}
-              </Button>
-            )}
-            {queueState && (
-              <p className='w-fit rounded-xl bg-teal-50 dark:bg-teal-950/60 px-3 py-1 text-xs font-semibold text-teal-900 dark:text-teal-300'>
-                Step {queueState.stepProgress.current} of {queueState.stepProgress.total}
-              </p>
-            )}
-            {proposal && <ProposalPreview proposal={proposal} />}
-          </div>
 
-          {pending && <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>{pending === 'message' ? 'Preparing response…' : 'Confirming change…'}</p>}
-          {!pending && dictation === 'recording' && <p role='status' className='text-sm text-teal-900 dark:text-teal-400'>Recording… {countdown}</p>}
-          {!pending && dictation === 'transcribing' && <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>Transcribing…</p>}
-          {error && <p role='alert' className='text-sm text-red-700 dark:text-red-400'>{error}</p>}
+              {pending && (
+                <div className='flex items-center justify-between gap-2'>
+                  <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>
+                    {pending === 'message' ? (streamDelta || 'Preparing response…') : 'Confirming change…'}
+                  </p>
+                  {pending === 'message' && (
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      className='h-8 px-3 text-xs'
+                      onClick={() => {
+                        abortActiveStream();
+                        setPending(undefined);
+                        setError('Response stopped.');
+                        if (sessionRef.current.id) {
+                          void reloadSessionDetail(sessionRef.current.id);
+                        }
+                      }}
+                    >
+                      Stop
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!pending && dictation === 'recording' && <p role='status' className='text-sm text-teal-900 dark:text-teal-400'>Recording… {countdown}</p>}
+              {!pending && dictation === 'transcribing' && <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>Transcribing…</p>}
+              {error && <p role='alert' className='text-sm text-red-700 dark:text-red-400'>{error}</p>}
 
-          {creatingAccount && clarification ? (
-            <div className='min-h-0 overflow-y-auto border-t border-gray-200 dark:border-gray-800 p-1 pt-4'>
-              <h3 className='mb-3 text-base font-semibold text-gray-900 dark:text-gray-100'>New account</h3>
-              <NewAccountForm
-                onCancel={() => setCreatingAccount(false)}
-                onCreated={account => {
-                  const draft = { ...clarification.draft, bankAccountId: account.id };
-                  setCreatingAccount(false);
-                  setFollowUp({
-                    ...clarification,
-                    action: undefined,
-                    options: [account],
-                    draft,
-                  });
-                  void prepare({ label: account.name, draft });
-                }}
-              />
-            </div>
-          ) : proposal?.action === 'CREATE_EXPENSE' && editing ? (
-            <ExpenseDetailsForm
-              preview={proposal.preview}
-              pending={!!pending}
-              onReview={draft => void prepare({ draft })}
-              onCancel={() => {
-                setError('');
-                setEditing(false);
-              }}
-            />
-          ) : proposal ? (
-            <>
-            {!dictating && (
-              <div className='flex flex-wrap justify-end gap-2'>
-                <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
-                  const wasQueued = Boolean(queueState);
-                  setProposal(undefined);
-                  setFollowUp(undefined);
-                  setQueueState(undefined);
-                  setPendingAccountStep(undefined);
-                  setMessage('');
-                  setError('');
-                  setEntries(previous => [...previous, { speaker: 'assistant', text: wasQueued
-                    ? 'Canceled remaining actions.'
-                    : deleting ? 'Deletion canceled.'
-                    : proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
-                }}>Cancel</Button>
-                {proposal.action === 'CREATE_EXPENSE' && <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
-                  setError('');
-                  setEditing(true);
-                }}>Edit details</Button>}
-                <Button type='button' aria-label={confirmation[proposal.action].label} variant={deleting ? 'danger' : undefined}
-                  isPending={pending === 'confirm'} onClick={() => void confirm()}>{confirmation[proposal.action].label}</Button>
-              </div>
-            )}
-            {proposal.action === 'CREATE_EXPENSE' && composer}
+              {!isPendingDeletion && creatingAccount && clarification ? (
+                <div className='min-h-0 overflow-y-auto border-t border-gray-200 dark:border-gray-800 p-1 pt-4'>
+                  <h3 className='mb-3 text-base font-semibold text-gray-900 dark:text-gray-100'>New account</h3>
+                  <NewAccountForm
+                    onCancel={() => setCreatingAccount(false)}
+                    onCreated={account => {
+                      const draft = { ...clarification.draft, bankAccountId: account.id };
+                      setCreatingAccount(false);
+                      setFollowUp({
+                        ...clarification,
+                        action: undefined,
+                        options: [account],
+                        draft,
+                      });
+                      void prepare({ label: account.name, draft });
+                    }}
+                  />
+                </div>
+              ) : !isPendingDeletion && proposal?.action === 'CREATE_EXPENSE' && editing ? (
+                <ExpenseDetailsForm
+                  preview={proposal.preview}
+                  pending={!!pending}
+                  onReview={draft => void prepare({ draft })}
+                  onCancel={() => {
+                    setError('');
+                    setEditing(false);
+                  }}
+                />
+              ) : !isPendingDeletion && proposal ? (
+                <>
+                  {!dictating && (
+                    <div className='flex flex-wrap justify-end gap-2'>
+                      <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
+                        const wasQueued = Boolean(queueState);
+                        setProposal(undefined);
+                        setFollowUp(undefined);
+                        setQueueState(undefined);
+                        setPendingAccountStep(undefined);
+                        setMessage('');
+                        setError('');
+                        setEntries(previous => [...previous, { speaker: 'assistant', text: wasQueued
+                          ? 'Canceled remaining actions.'
+                          : deleting ? 'Deletion canceled.'
+                          : proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
+                      }}>Cancel</Button>
+                      {proposal.action === 'CREATE_EXPENSE' && <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
+                        setError('');
+                        setEditing(true);
+                      }}>Edit details</Button>}
+                      <Button type='button' aria-label={confirmation[proposal.action].label} variant={deleting ? 'danger' : undefined}
+                        isPending={pending === 'confirm'} onClick={() => void confirm()}>{confirmation[proposal.action].label}</Button>
+                    </div>
+                  )}
+                  {proposal.action === 'CREATE_EXPENSE' && composer}
+                </>
+              ) : (
+                composer
+              )}
             </>
-          ) : (
-            composer
           )}
         </Dialog.Content>
       </Dialog.Portal>

@@ -44,7 +44,7 @@ const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACCOUNT_LEAD}${ACTION_
 const STATED_DATE_RE =
   /\b(?:the day before yesterday|hoje|ontem|anteontem|today|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+\d{4})?|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:(?:,\s*|\s+)\d{4})?)\b/giu;
 
-function statedTransactionDate(clause: string, candidate?: string): string | undefined {
+export function statedTransactionDate(clause: string, candidate?: string): string | undefined {
   if (!candidate) return undefined;
   const dates = [...clause.matchAll(STATED_DATE_RE)].map(([date]) => date.toLowerCase());
   const distinctDates = [...new Set(dates)];
@@ -110,7 +110,7 @@ function getStepAnchors(step: ModelStepIntent): string[] {
   return anchors;
 }
 
-function locateWordPhrase(haystack: string, phrase: string): { start: number; end: number } | undefined {
+export function locateWordPhrase(haystack: string, phrase: string): { start: number; end: number } | undefined {
   const normalized = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
   const cleanPhrase = phrase.trim();
   if (!cleanPhrase) return undefined;

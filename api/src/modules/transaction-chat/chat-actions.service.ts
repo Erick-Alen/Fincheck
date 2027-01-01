@@ -11,7 +11,7 @@ import { calendarFormatter, chatPeriod } from './chat-period';
 import { literalSearch, money, notice, readFincheck } from './chat-queries';
 import { resolveExpenseDate } from './expense-date';
 import type { ModelExpenseIntent } from './expense-intent';
-import { assertPendingProposalCap } from './proposal-quota';
+import { ImmediateProposalSink, type ProposalSink } from './proposal-quota';
 
 type Action = Exclude<ExpenseChatAction, 'CREATE_EXPENSE' | 'DELETE_EXPENSE'>;
 type PreviewField = { label: string; detail: string };
@@ -57,7 +57,13 @@ export class ChatActionsService {
     private readonly transactions: TransactionsService,
   ) {}
 
-  async prepare(userId: string, timeZone: string, intent: ModelExpenseIntent, expiresAt: Date) {
+  async prepare(
+    userId: string,
+    timeZone: string,
+    intent: ModelExpenseIntent,
+    expiresAt: Date,
+    sink: ProposalSink = new ImmediateProposalSink(this.prisma, userId),
+  ) {
     switch (intent.kind) {
       case 'list_accounts':
       case 'get_balance':
@@ -71,16 +77,16 @@ export class ChatActionsService {
       case 'sign_out':
       case 'sign_in':
       case 'register':
-        return { kind: 'ui_action', action: intent.kind, message: uiLabels[intent.kind] };
+        return { kind: 'ui_action' as const, action: intent.kind, message: uiLabels[intent.kind] };
       case 'create_account':
       case 'update_account':
       case 'delete_account':
-        return this.prepareAccounts(userId, intent.kind, intent, expiresAt);
+        return this.prepareAccounts(userId, intent.kind, intent, expiresAt, sink);
       case 'create_income':
-        return this.prepareIncome(userId, timeZone, intent, expiresAt);
+        return this.prepareIncome(userId, timeZone, intent, expiresAt, sink);
       case 'update_transaction':
       case 'delete_income':
-        return this.prepareTransactions(userId, timeZone, intent.kind, intent, expiresAt);
+        return this.prepareTransactions(userId, timeZone, intent.kind, intent, expiresAt, sink);
     }
   }
 
@@ -158,13 +164,15 @@ export class ChatActionsService {
 
   private async propose(
     userId: string, action: Action, payload: Prisma.InputJsonObject, expiresAt: Date, message: string, fields: PreviewField[],
+    sink: ProposalSink,
   ): Promise<ActionProposal> {
-    const { id } = await this.prisma.expenseChatProposal.create({ data: { userId, action, expiresAt, payload } });
+    const { id } = await sink.enqueue({ userId, action, expiresAt, payload });
     return { kind: 'action_proposal', action, proposalId: id, message, fields };
   }
 
   private async prepareAccounts(
     userId: string, action: 'create_account' | 'update_account' | 'delete_account', intent: ModelExpenseIntent, expiresAt: Date,
+    sink: ProposalSink,
   ) {
     const name = intent.name?.trim();
     const openingCents = intent.openingCents ?? intent.amountCents;
@@ -186,18 +194,18 @@ export class ChatActionsService {
       const initialBalance = changes.initialBalance;
       const color = changes.color;
       if (changes.type) {
-        await assertPendingProposalCap(this.prisma, userId, 1);
+        await sink.assertCapacity(1);
         const account = { name: accountName, initialBalance, type: changes.type, color };
-        return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
+        return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account), sink);
       }
-      await assertPendingProposalCap(this.prisma, userId, 3);
+      await sink.assertCapacity(3);
       const options = await Promise.all(
         [BankAccountType.CHECKING, BankAccountType.INVESTMENT, BankAccountType.CASH].map(accountType => {
           const account = { name: accountName, initialBalance, type: accountType, color };
-          return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account));
+          return this.propose(userId, 'CREATE_ACCOUNT', account, expiresAt, 'Review the new account.', this.accountFields(account), sink);
         }),
       );
-      return { kind: 'action_options', message: 'Which account type should I use?', options };
+      return { kind: 'action_options' as const, message: 'Which account type should I use?', options };
     }
 
     const targetName = intent.accountName?.trim() || intent.targetName?.trim() || (action === 'delete_account' ? name : undefined);
@@ -211,7 +219,7 @@ export class ChatActionsService {
     });
     if (!matches.length) return notice('No matching accounts.');
     if (matches.length > maxOptions) return notice('Too many accounts share that name. Pick an account from the dashboard.');
-    await assertPendingProposalCap(this.prisma, userId, matches.length);
+    await sink.assertCapacity(matches.length);
     const options = await Promise.all(matches.map(async account => {
       const before = accountValues(account);
       if (action === 'delete_account') {
@@ -221,7 +229,7 @@ export class ChatActionsService {
         return this.propose(userId, 'DELETE_ACCOUNT', { id: account.id, before: { ...before }, linkedIds: linked.map(row => row.id) },
           expiresAt, 'Deleting this account will also delete its linked transactions.', [
             ...this.accountFields(before), { label: 'Linked transactions', detail: String(linked.length) },
-          ]);
+          ], sink);
       }
       const next = { ...before };
       if (changes.name !== undefined) next.name = changes.name;
@@ -232,12 +240,12 @@ export class ChatActionsService {
         expiresAt, 'Review the account changes.', [
           { label: 'Current account', detail: `${before.name} · ${accountLabels[before.type]} · ${money(before.initialBalance)}` },
           ...this.accountFields(next),
-        ]);
+        ], sink);
     }));
     return this.choose(options);
   }
 
-  private async prepareIncome(userId: string, timeZone: string, intent: ModelExpenseIntent, expiresAt: Date) {
+  private async prepareIncome(userId: string, timeZone: string, intent: ModelExpenseIntent, expiresAt: Date, sink: ProposalSink) {
     const { name, amountCents, dateText } = intent;
     const date = resolveExpenseDate(dateText, timeZone, new Date());
     if (!name?.trim() || !amountCents || !date) {
@@ -251,7 +259,7 @@ export class ChatActionsService {
     const choices = categories.length ? categories : [null];
     if (accounts.length * choices.length > maxOptions) return notice('Include the account and income category to narrow the selection.');
 
-    await assertPendingProposalCap(this.prisma, userId, accounts.length * choices.length);
+    await sink.assertCapacity(accounts.length * choices.length);
     const options = await Promise.all(accounts.flatMap(account => choices.map(category => {
       const values: TransactionValues = {
         name: name.trim(), value: amountCents / 100, date: date.toISOString(), type: TransactionType.INCOME,
@@ -259,13 +267,14 @@ export class ChatActionsService {
         categoryName: category?.name,
       };
       const payload = { ...values, categoryName: values.categoryName ?? null };
-      return this.propose(userId, 'CREATE_INCOME', payload, expiresAt, 'Review the new income.', this.transactionFields(timeZone, values, category && categoryLabel(category)));
+      return this.propose(userId, 'CREATE_INCOME', payload, expiresAt, 'Review the new income.', this.transactionFields(timeZone, values, category && categoryLabel(category)), sink);
     })));
     return this.choose(options);
   }
 
   private async prepareTransactions(
     userId: string, timeZone: string, action: 'update_transaction' | 'delete_income', intent: ModelExpenseIntent, expiresAt: Date,
+    sink: ProposalSink,
   ) {
     const editing = action === 'update_transaction';
     const name = (editing ? intent.targetName : intent.name)?.trim();
@@ -295,11 +304,11 @@ export class ChatActionsService {
     if (!matches.length) return notice('No matching transactions.');
     if (matches.length > maxOptions) return notice('Several transactions match. Include another detail.');
     if (!editing) {
-      await assertPendingProposalCap(this.prisma, userId, matches.length);
+      await sink.assertCapacity(matches.length);
       const options = await Promise.all(matches.map(target => {
         const before = transactionValues(target);
         return this.propose(userId, 'DELETE_INCOME', { id: target.id, before: { ...before } }, expiresAt, 'Review the income to delete.',
-          this.transactionFields(timeZone, { ...before, bankAccountName: target.bankAccount.name }, target.category && categoryLabel(target.category)));
+          this.transactionFields(timeZone, { ...before, bankAccountName: target.bankAccount.name }, target.category && categoryLabel(target.category)), sink);
       }));
       return this.choose(options);
     }
@@ -311,7 +320,7 @@ export class ChatActionsService {
     if (intent.dateText && !newDate) return notice('Include a valid new date.');
     const destination = intent.accountName?.trim() ? await this.findAccounts(userId, intent.accountName) : undefined;
     if (destination && destination.length !== 1) return notice('Use a unique destination account name.');
-    await assertPendingProposalCap(this.prisma, userId, matches.length);
+    await sink.assertCapacity(matches.length);
     const options = await Promise.all(matches.map(async target => {
       const before = transactionValues(target);
       const account = destination?.[0] ?? target.bankAccount;
@@ -330,7 +339,7 @@ export class ChatActionsService {
         expiresAt, 'Review the transaction changes.', [
           { label: 'Current transaction', detail: `${before.name} · ${money(before.value)} · ${calendarFormatter(timeZone).format(target.date)} · ${target.bankAccount.name} · ${target.type === 'INCOME' ? 'Income' : 'Expense'}` },
           ...this.transactionFields(timeZone, next, category && categoryLabel(category)),
-        ]);
+        ], sink);
     }));
     const validOptions = options.filter(option => option !== undefined);
     if (!validOptions.length) return notice('Choose a category that matches the transaction type.');

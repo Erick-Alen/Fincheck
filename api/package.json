@@ -20,7 +20,8 @@
     "test:e2e": "vitest run expense-chat.spec.ts transactions.integration.spec.ts",
     "e2e:server": "ts-node -r tsconfig-paths/register src/e2e/e2e-server.ts",
     "seed:demo": "ts-node -r tsconfig-paths/register prisma/seed-demo.ts",
-    "smoke:statement-import": "ts-node -r tsconfig-paths/register scripts/smoke-statement-import.ts"
+    "smoke:statement-import": "ts-node -r tsconfig-paths/register scripts/smoke-statement-import.ts",
+    "eval:chat": "ts-node -r tsconfig-paths/register src/modules/transaction-chat/evals/runner.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.0.0",

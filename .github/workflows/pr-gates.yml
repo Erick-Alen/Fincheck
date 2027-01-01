@@ -51,6 +51,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
       - name: Run API typecheck and integration tests
         run: npm --prefix api test
+      - name: Run offline Copilot AI Evals gate
+        run: npm --prefix api run eval:chat
+      - name: Publish Copilot AI Evals summary and verify evidence
+        if: always()
+        run: |
+          test -s api/artifacts/chat-evals/scorecard.json
+          test -s api/artifacts/chat-evals/scorecard.md
+          cat api/artifacts/chat-evals/scorecard.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Copilot AI Evals scorecards
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-ai-evals-scorecard
+          path: |
+            api/artifacts/chat-evals/scorecard.json
+            api/artifacts/chat-evals/scorecard.md
+          retention-days: 14
       - name: Build API
         run: npm --prefix api run build
 

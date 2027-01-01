@@ -21,4 +21,7 @@ export const QUERY_KEYS = {
   ANALYTICS: ['analytics'],
   BUDGETS: ['budgets'],
   STATEMENT_IMPORTS: ['statementImports'],
+  COPILOT_SESSIONS: ['copilot', 'sessions'],
+  COPILOT_SESSION_DETAIL: ['copilot', 'session'],
+  COPILOT_INSIGHTS: ['copilot', 'insights'],
 }

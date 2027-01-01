@@ -1,11 +1,23 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios';
-import { clearAccessToken, getAccessToken, setAccessToken } from './tokenStore';
+import {
+  clearAccessToken,
+  getAccessToken,
+  getAuthEpoch,
+  setAccessToken,
+} from './tokenStore';
 
 let unauthorizedHandler: (() => void) | undefined;
 let inFlightRefresh: Promise<string> | null = null;
 
 export function setUnauthorizedHandler(handler?: () => void) {
   unauthorizedHandler = handler;
+}
+
+export function notifyUnauthorized() {
+  if (getAccessToken() !== null) {
+    clearAccessToken();
+    unauthorizedHandler?.();
+  }
 }
 
 export const httpClient = axios.create({
@@ -39,12 +51,17 @@ export function refreshAccessToken(): Promise<string> {
     return inFlightRefresh;
   }
 
+  const epochAtStart = getAuthEpoch();
+
   inFlightRefresh = httpClient
     .post<{ accessToken: string }>('/auth/refresh', undefined, {
       withCredentials: true,
       headers: { 'X-Fincheck-CSRF': '1' },
     })
     .then(({ data }) => {
+      if (getAuthEpoch() !== epochAtStart) {
+        throw new Error('Session changed during refresh');
+      }
       setAccessToken(data.accessToken);
       return data.accessToken;
     })
@@ -78,6 +95,7 @@ httpClient.interceptors.response.use(
       }
 
       config._retry = true;
+      const epochAt401 = getAuthEpoch();
       const authHeader = config.headers?.['Authorization'];
       const sentToken =
         typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
@@ -92,12 +110,16 @@ httpClient.interceptors.response.use(
         try {
           nextToken = await refreshAccessToken();
         } catch (refreshError) {
-          if (getAccessToken() !== null) {
+          if (getAuthEpoch() === epochAt401 && getAccessToken() !== null) {
             clearAccessToken();
             unauthorizedHandler?.();
           }
           return Promise.reject(refreshError);
         }
+      }
+
+      if (getAuthEpoch() !== epochAt401) {
+        return Promise.reject(error);
       }
 
       config.headers = config.headers ?? new axios.AxiosHeaders();
