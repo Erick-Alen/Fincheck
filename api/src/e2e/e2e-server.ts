@@ -72,7 +72,27 @@ async function bootstrap() {
 
   const mod = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ExpenseIntentExtractor)
-    .useValue({ async extract() { throw new Error('Disabled in E2E'); } })
+    .useValue({
+      async extract({ message }: { message: string }) {
+        const lower = message.toLowerCase();
+        if (lower.includes('saldo') || lower.includes('balance')) {
+          return { scope: 'single', kind: 'get_balance', steps: null };
+        }
+        if (lower.includes('almoço') && lower.includes('30')) {
+          return {
+            scope: 'single',
+            kind: 'create_expense',
+            name: 'Almoço',
+            amountCents: 3000,
+            dateText: 'hoje',
+            accountName: 'Main Checking',
+            categoryName: 'Food',
+            steps: null,
+          };
+        }
+        throw new Error('Unsupported E2E copilot message');
+      },
+    })
     .overrideProvider(PasswordResetMailer)
     .useValue({
       async sendResetCode(message: PasswordResetMessage) {
@@ -98,6 +118,10 @@ async function bootstrap() {
 
   expressApp.post('/__e2e/reset', async (_req: Request, res: Response) => {
     sentMessages.length = 0;
+    await prisma.expenseChatProposal.deleteMany();
+    await prisma.chatMessage.deleteMany();
+    await prisma.chatSession.deleteMany();
+    await prisma.categoryBudget.deleteMany();
     await prisma.refreshToken.deleteMany();
     await prisma.oAuthAccount.deleteMany();
     await prisma.emailOtpCode.deleteMany();

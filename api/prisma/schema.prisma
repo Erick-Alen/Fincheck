@@ -41,6 +41,8 @@ model User {
   auditLogs AuditLog[]
   categoryBudgets CategoryBudget[]
   statementImportBatches StatementImportBatch[]
+  chatSessions ChatSession[]
+  chatMessages ChatMessage[]
 
   //renaming table name - 2 @s
   @@map("users")
@@ -146,6 +148,7 @@ enum ExpenseChatAction {
 model ExpenseChatProposal {
   id               String    @id @default(uuid()) @db.Uuid
   userId           String    @map("user_id") @db.Uuid
+  messageId        String?   @map("message_id") @db.Uuid
   name             String?
   amountCents      Int?      @map("amount_cents")
   date             DateTime?
@@ -161,10 +164,52 @@ model ExpenseChatProposal {
   transactionId    String?   @map("transaction_id") @db.Uuid
   receiptExpiresAt DateTime? @map("receipt_expires_at")
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message          ChatMessage? @relation(fields: [messageId, userId], references: [id, userId], onDelete: Cascade)
 
   @@index([expiresAt])
   @@index([receiptExpiresAt])
+  @@index([messageId, userId])
   @@map("expense_chat_proposals")
+}
+
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+
+  @@map("chat_message_role")
+}
+
+model ChatSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  revision  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@unique([id, userId])
+  @@index([userId, updatedAt, id])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id        String          @id @default(uuid()) @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  sessionId String          @map("session_id") @db.Uuid
+  sequence  Int
+  role      ChatMessageRole
+  summary   Json
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   ChatSession           @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Cascade)
+  proposals ExpenseChatProposal[]
+
+  @@unique([id, userId])
+  @@unique([sessionId, sequence])
+  @@map("chat_messages")
 }
 
 model PasswordResetCode {

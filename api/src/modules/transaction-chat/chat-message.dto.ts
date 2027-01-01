@@ -93,7 +93,7 @@ export class QueuedChatStepDto extends ExpenseDraft {
   endDate?: string;
 }
 
-export class ChatMessageDto {
+export class BaseChatMessageDto {
   @IsOptional()
   @IsBoolean()
   correction?: boolean;
@@ -136,4 +136,15 @@ export class ChatMessageDto {
   @ValidateNested()
   @Type(() => StepProgressDto)
   stepProgress?: StepProgressDto;
+}
+
+export class ChatMessageDto extends BaseChatMessageDto {
+  @IsOptional()
+  @IsUUID()
+  sessionId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedRevision?: number;
 }

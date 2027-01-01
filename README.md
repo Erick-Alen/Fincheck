@@ -156,7 +156,19 @@ npm --prefix frontend run test:e2e          # Fast CI/local run (video only on f
 npm --prefix frontend run test:e2e:record   # Slow-motion (~450ms) video recording for PR demos
 ```
 
-Pull requests targeting `main` run three validation gates in [pr-gates.yml](.github/workflows/pr-gates.yml): API (`tsc` + Vitest + `nest build`), Frontend (Vitest + `tsc && vite build`), and fast Playwright E2E (recording `.webm` artifacts only on failure to keep CI runs fast and lean).
+Pull requests targeting `main` run three validation gates in [pr-gates.yml](.github/workflows/pr-gates.yml): API (`tsc` + Vitest + offline Copilot AI Evals `npm --prefix api run eval:chat` + `nest build`), Frontend (Vitest + `tsc && vite build`), and fast Playwright E2E (recording `.webm` artifacts only on failure to keep CI runs fast and lean).
+
+### Proactive AI Copilot, SSE Streaming & Offline AI Evals
+
+Fincheck Chat persists privacy-minimized structured turn summaries (`chat_sessions` / `chat_messages`), surfaces deterministic proactive spending insights from `AnalyticsService` (`budget`, `spike`, `unbudgeted`), streams progress over authenticated `fetch()` SSE (`POST /transaction-chat/stream` with in-memory `Authorization: Bearer`), and gates PRs with an offline golden dataset evaluation suite ([ADR-0012](docs/adr/0012-proactive-ai-copilot-sse-and-evals.md)):
+
+```bash
+TEST_DATABASE_URL='postgresql://fincheck@127.0.0.1:55439/postgres?schema=expense_chat_test' \
+DATABASE_URL='postgresql://fincheck@127.0.0.1:55439/postgres?schema=expense_chat_test' \
+npm --prefix api run eval:chat
+```
+
+The runner writes `api/artifacts/chat-evals/scorecard.json` and `api/artifacts/chat-evals/scorecard.md` (exact accuracy, safety counters, and local nearest-rank p95 latency). These offline metrics verify deterministic pipeline safety and grounding, not live LLM provider accuracy or production latency SLOs.
 
 ## Prerequisites
 

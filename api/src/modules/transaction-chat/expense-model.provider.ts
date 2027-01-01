@@ -1,23 +1,52 @@
 import { ExpenseIntentExtractor, expenseIntentSchema, expensePrompt, expenseUserMessage } from './expense-intent';
 
-async function modelRequest(url: URL, body: object, headers: Record<string, string> = {}) {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!response.ok) {
-    throw new Error('Expense model request failed');
+export const MODEL_REQUEST_TIMEOUT_MS = 60_000;
+
+async function modelRequest(
+  url: URL,
+  body: object,
+  headers: Record<string, string> = {},
+  signal?: AbortSignal,
+) {
+  const controller = new AbortController();
+  const onExternalAbort = () => {
+    controller.abort(signal?.reason);
+  };
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+    } else {
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
   }
-  return response.json();
+  const timer = setTimeout(() => {
+    const err = new Error('Expense model request timed out');
+    err.name = 'TimeoutError';
+    controller.abort(err);
+  }, MODEL_REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error('Expense model request failed');
+    }
+    return response.json();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
 }
 
 export class OllamaExpenseExtractor implements ExpenseIntentExtractor {
   constructor(private readonly url: URL, private readonly model: string) {}
 
-  async extract({ message, missingField, localDate, creationKind, draft }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
+  async extract({ message, missingField, localDate, creationKind, draft, signal }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
     const result = await modelRequest(this.url, {
       model: this.model,
       stream: false,
@@ -27,7 +56,7 @@ export class OllamaExpenseExtractor implements ExpenseIntentExtractor {
         { role: 'user', content: expenseUserMessage(message, missingField, creationKind, draft) },
       ],
       options: { temperature: 0, num_predict: 1024 },
-    });
+    }, {}, signal);
     return JSON.parse(result.message.content);
   }
 }
@@ -35,7 +64,7 @@ export class OllamaExpenseExtractor implements ExpenseIntentExtractor {
 export class GeminiExpenseExtractor implements ExpenseIntentExtractor {
   constructor(private readonly model: string, private readonly apiKey: string) {}
 
-  async extract({ message, missingField, localDate, creationKind, draft }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
+  async extract({ message, missingField, localDate, creationKind, draft, signal }: Parameters<ExpenseIntentExtractor['extract']>[0]) {
     const endpoint = new URL(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`,
     );
@@ -47,7 +76,7 @@ export class GeminiExpenseExtractor implements ExpenseIntentExtractor {
         responseJsonSchema: expenseIntentSchema,
         temperature: 0,
       },
-    }, { 'x-goog-api-key': this.apiKey });
+    }, { 'x-goog-api-key': this.apiKey }, signal);
     const parts = result.candidates?.[0]?.content?.parts;
     return JSON.parse(parts?.filter(part => !part.thought).map(part => part.text).join(''));
   }

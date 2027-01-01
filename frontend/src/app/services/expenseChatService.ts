@@ -1,4 +1,9 @@
 import { httpClient } from './httpClient';
+import {
+  isStreamingSupported,
+  streamCopilotTurn,
+  type StreamCopilotCallbacks,
+} from './copilotStream';
 
 export type ExpenseDraft = {
   kind?: 'create_expense' | 'create_income';
@@ -96,7 +101,7 @@ export type ChatReply =
   | ({ kind: 'result'; message: string; rows: ChatRow[] } & QueueMetadata)
   | ({ kind: 'unsupported' | 'notice'; message: string } & QueueMetadata);
 
-type PrepareExpenseInput = {
+export type PrepareExpenseInput = {
   correction?: boolean;
   message?: string;
   draft?: ExpenseDraft;
@@ -105,15 +110,162 @@ type PrepareExpenseInput = {
   queuedStep?: QueuedChatStep;
   remainingSteps?: QueuedChatStep[];
   stepProgress?: StepProgress;
+  sessionId?: string;
+  expectedRevision?: number;
 };
 
+export type SessionTurnResult = {
+  sessionId: string;
+  revision: number;
+  reply: ChatReply;
+};
+
+export type ChatSession = {
+  id: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ChatSummaryStatus = 'ANSWERED' | 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'SUPERSEDED';
+
+export type ChatTurnMessage = {
+  version: 1;
+  intentKind?: string;
+  replyKind?: string;
+  action?: string;
+  missingField?: string;
+  amountCents?: number;
+  localDate?: string;
+  status: ChatSummaryStatus;
+  createdAt: string;
+};
+
+export type ChatTurn = {
+  revision: number;
+  user: ChatTurnMessage;
+  assistant: ChatTurnMessage;
+};
+
+export type ListChatSessionsResponse = {
+  items: ChatSession[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type GetChatSessionResponse = ChatSession & {
+  turns: ChatTurn[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type BudgetInsightCard = {
+  kind: 'budget';
+  month: string;
+  timeZone: string;
+  categoryId: string;
+  categoryName: string;
+  spent: number;
+  monthlyLimit: number;
+  utilizationPercent: number;
+  status: 'warning' | 'exceeded';
+};
+
+export type SpikeInsightCard = {
+  kind: 'spike';
+  month: string;
+  previousMonth: string;
+  timeZone: string;
+  currentOutcome: number;
+  previousOutcome: number;
+  increasePercent: number;
+};
+
+export type UnbudgetedInsightCard = {
+  kind: 'unbudgeted';
+  month: string;
+  timeZone: string;
+  categoryId: string | null;
+  categoryName: string;
+  total: number;
+};
+
+export type CopilotInsightCard =
+  | BudgetInsightCard
+  | SpikeInsightCard
+  | UnbudgetedInsightCard;
+
 export const expenseChatService = {
-  async prepare(input: PrepareExpenseInput) {
+  async createSession(): Promise<ChatSession> {
+    const { data } = await httpClient.post<ChatSession>('/transaction-chat/sessions', {});
+    return data;
+  },
+
+  async listSessions(page = 1, pageSize = 20): Promise<ListChatSessionsResponse> {
+    const { data } = await httpClient.get<ListChatSessionsResponse>('/transaction-chat/sessions', {
+      params: { page, pageSize },
+    });
+    return data;
+  },
+
+  async getSession(sessionId: string, page = 1, pageSize = 20): Promise<GetChatSessionResponse> {
+    const { data } = await httpClient.get<GetChatSessionResponse>(
+      `/transaction-chat/sessions/${sessionId}`,
+      { params: { page, pageSize } },
+    );
+    return data;
+  },
+
+  async deleteSession(sessionId: string): Promise<void> {
+    await httpClient.delete(`/transaction-chat/sessions/${sessionId}`);
+  },
+
+  async cancelSessionPreview(
+    sessionId: string,
+    expectedRevision?: number,
+  ): Promise<{ sessionId: string; revision: number }> {
+    const { data } = await httpClient.post<{ sessionId: string; revision: number }>(
+      `/transaction-chat/sessions/${sessionId}/cancel`,
+      expectedRevision !== undefined ? { expectedRevision } : {},
+    );
+    return data;
+  },
+
+  async getInsights(timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone): Promise<{ items: CopilotInsightCard[] }> {
+    const { data } = await httpClient.get<{ items: CopilotInsightCard[] }>(
+      '/transaction-chat/insights',
+      { params: { timeZone } },
+    );
+    return data;
+  },
+
+  async prepare(input: PrepareExpenseInput): Promise<ChatReply> {
     const { data } = await httpClient.post<ChatReply>('/transaction-chat/messages', {
       ...input,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
     return data;
+  },
+
+  async prepareInSession(
+    input: PrepareExpenseInput & { sessionId: string; expectedRevision: number },
+    callbacks?: StreamCopilotCallbacks,
+    signal?: AbortSignal,
+  ): Promise<SessionTurnResult> {
+    if (!isStreamingSupported()) {
+      const { data } = await httpClient.post<SessionTurnResult>(
+        '/transaction-chat/messages',
+        {
+          ...input,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+        { signal },
+      );
+      return data;
+    }
+    return streamCopilotTurn(input, callbacks, signal);
   },
 
   async confirm(proposalId: string) {

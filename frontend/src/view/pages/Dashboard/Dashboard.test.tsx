@@ -130,12 +130,102 @@ async function renderApp({
     if (config.url === '/auth/providers') {
       return reply(config, { oauth: [], emailOtp: true });
     }
+    if (config.method === 'get' && config.url === '/transaction-chat/insights') {
+      return reply(config, { items: [] });
+    }
+    if (config.method === 'get' && config.url === '/transaction-chat/sessions') {
+      return reply(config, { items: [], page: 1, pageSize: 20, total: 0 });
+    }
+    if (config.method === 'get' && config.url?.startsWith('/transaction-chat/sessions/')) {
+      return reply(config, {
+        id: 'test-session-1',
+        revision: sessionRevision,
+        createdAt: '2026-12-01T12:00:00.000Z',
+        updatedAt: '2026-12-01T12:00:00.000Z',
+        turns: [],
+        page: 1,
+        pageSize: 20,
+        total: 0,
+      });
+    }
+    if (config.method === 'post' && config.url === '/transaction-chat/sessions') {
+      sessionRevision = 0;
+      return reply(
+        config,
+        {
+          id: 'test-session-1',
+          revision: 0,
+          createdAt: '2026-12-01T12:00:00.000Z',
+          updatedAt: '2026-12-01T12:00:00.000Z',
+        },
+        201,
+      );
+    }
+    if (
+      config.method === 'post' &&
+      config.url?.startsWith('/transaction-chat/sessions/') &&
+      config.url.endsWith('/cancel')
+    ) {
+      sessionRevision += 1;
+      return reply(config, {
+        sessionId: 'test-session-1',
+        revision: sessionRevision,
+      });
+    }
     if (handleChat && config.method === 'post' && config.url?.startsWith('/transaction-chat/')) {
       return handleChat(config);
     }
     throw new Error(`Unconfigured API request: ${config.method} ${config.url}`);
   });
+  let sessionRevision = 0;
   httpClient.defaults.adapter = adapter;
+
+  const originalFetch = globalThis.fetch;
+  if (handleChat) {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/transaction-chat/stream')) {
+        const fakeConfig = {
+          method: 'post',
+          url: '/transaction-chat/messages',
+          data: typeof init?.body === 'string' ? init.body : undefined,
+          headers: init?.headers,
+        } as unknown as InternalAxiosRequestConfig;
+        try {
+          const res = await handleChat(fakeConfig);
+          sessionRevision += 1;
+          const enc = new TextEncoder();
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(enc.encode('event: delta\ndata: {"text":"Preparing…"}\n\n'));
+              controller.enqueue(
+                enc.encode(
+                  `event: done\ndata: ${JSON.stringify({
+                    sessionId: 'test-session-1',
+                    revision: sessionRevision,
+                    reply: res.data,
+                  })}\n\n`,
+                ),
+              );
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+          });
+        } catch (err: unknown) {
+          const status = (err as { response?: { status?: number; data?: unknown } })?.response?.status ?? 500;
+          const data = (err as { response?: { data?: unknown } })?.response?.data ?? {};
+          return new Response(JSON.stringify(data), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+  }
 
   if (signedIn) {
     setAccessToken('fixture-token');
@@ -157,6 +247,7 @@ async function renderApp({
     clearAccessToken();
     client.clear();
     httpClient.defaults.adapter = originalAdapter;
+    globalThis.fetch = originalFetch;
   };
   // The router loads Dashboard and Login lazily on a cold start.
   if (signedIn) {
@@ -514,6 +605,8 @@ describe('Fincheck chat', () => {
     expect(dialog.getByText('Wallet')).toBeVisible();
     expect(dialog.getByText('Travel')).toBeVisible();
     expect(JSON.parse(handleChat.mock.calls[2][0].data)).toEqual({
+      sessionId: 'test-session-1',
+      expectedRevision: 1,
       timeZone: expect.any(String),
       draft: { name: 'Train ticket', amountCents: 5025, dateText: '2026-12-03', bankAccountId: wallet.id, categoryId: travel.id },
     });
@@ -1405,6 +1498,8 @@ describe('Fincheck chat', () => {
     expect(await dialog.findByText('Step 1 of 2')).toBeVisible();
     expect(await dialog.findByText('How much did you spend in BRL?')).toBeVisible();
     expect(JSON.parse(String(handleChat.mock.lastCall?.[0].data))).toEqual({
+      sessionId: 'test-session-1',
+      expectedRevision: 3,
       message: 'Gastei sem valor e mostre saldo', timeZone: expect.any(String),
     });
 
@@ -1417,6 +1512,8 @@ describe('Fincheck chat', () => {
     await user.click(dialog.getByRole('button', { name: 'Send' }));
     expect(await dialog.findByText('Current balance displayed.')).toBeVisible();
     expect(JSON.parse(String(handleChat.mock.lastCall?.[0].data))).toEqual({
+      sessionId: 'test-session-1',
+      expectedRevision: 5,
       message: 'Mostre meu saldo', timeZone: expect.any(String),
     });
   });

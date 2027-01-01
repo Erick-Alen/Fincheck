@@ -3,7 +3,7 @@ import { PrismaService } from 'src/shared/database/prisma.service';
 import { categoryLabel, categoryMatchesName } from '../categories/default-categories';
 import { resolveExpenseDate } from './expense-date';
 import { ExpenseDraft } from './expense-intent';
-import { assertPendingProposalCap } from './proposal-quota';
+import { ImmediateProposalSink, type ProposalSink } from './proposal-quota';
 
 const maxChoices = 5;
 const formatBrl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -13,6 +13,7 @@ type DeleteSearch = { draft: ExpenseDraft } | { expenseId: string };
 
 export async function prepareExpenseDeletion(
   prisma: PrismaService, userId: string, timeZone: string, search: DeleteSearch, expiresAt: Date,
+  sink: ProposalSink = new ImmediateProposalSink(prisma, userId),
 ) {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -94,18 +95,16 @@ export async function prepareExpenseDeletion(
   }
 
   const expense = matches[0];
-  await assertPendingProposalCap(prisma, userId, 1);
+  await sink.assertCapacity(1);
   const amountCents = Math.round(expense.value * 100);
-  const proposal = await prisma.expenseChatProposal.create({
-    data: {
-      userId, action: 'DELETE_EXPENSE', targetId: expense.id, targetValue: expense.value,
-      name: expense.name, date: expense.date, expiresAt,
-      bankAccountId: expense.bankAccount.id, bankAccountName: expense.bankAccount.name,
-      categoryId: expense.category?.id, categoryName: expense.category?.name,
-    },
+  const proposal = await sink.enqueue({
+    userId, action: 'DELETE_EXPENSE', targetId: expense.id, targetValue: expense.value,
+    name: expense.name, date: expense.date, expiresAt,
+    bankAccountId: expense.bankAccount.id, bankAccountName: expense.bankAccount.name,
+    categoryId: expense.category?.id, categoryName: expense.category?.name,
   });
   return {
-    kind: 'proposal', action: proposal.action, proposalId: proposal.id,
+    kind: 'proposal' as const, action: 'DELETE_EXPENSE' as const, proposalId: proposal.id,
     preview: {
       name: expense.name, amountCents, date: formatter.format(expense.date),
       account: expense.bankAccount.name, bankAccountId: expense.bankAccount.id,

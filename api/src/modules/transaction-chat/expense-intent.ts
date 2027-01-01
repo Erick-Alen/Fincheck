@@ -164,6 +164,7 @@ export abstract class ExpenseIntentExtractor {
     localDate?: string;
     creationKind?: 'create_expense' | 'create_income';
     draft?: ExpenseDraft;
+    signal?: AbortSignal;
   }): Promise<unknown>;
 }
 
