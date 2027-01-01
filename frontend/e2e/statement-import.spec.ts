@@ -84,8 +84,18 @@ test.describe('Statement Import E2E', () => {
     await expect(page.getByText('Status: Ready for review')).toBeVisible({ timeout: 15_000 });
 
     // Edit row 2 category, skip row 3, confirm & import
-    await page.getByLabel('Row 2 category').selectOption({ label: 'Food' });
-    await page.getByLabel('Row 3 skip').check();
+    await Promise.all([
+      page.waitForResponse(
+        res => res.url().includes('/imports/statements/') && res.request().method() === 'PATCH',
+      ),
+      page.getByLabel('Row 2 category').selectOption({ label: 'Food' }),
+    ]);
+    await Promise.all([
+      page.waitForResponse(
+        res => res.url().includes('/imports/statements/') && res.request().method() === 'PATCH',
+      ),
+      page.getByLabel('Row 3 skip').check(),
+    ]);
     await page.getByRole('button', { name: /Confirm & Import/i }).click();
 
     await expect(
@@ -101,7 +111,12 @@ test.describe('Statement Import E2E', () => {
     });
     await page.getByRole('button', { name: /Upload statement/i }).click();
     await expect(page.getByText('Status: Ready for review')).toBeVisible({ timeout: 15_000 });
-    await page.getByLabel('Row 3 skip').check();
+    await Promise.all([
+      page.waitForResponse(
+        res => res.url().includes('/imports/statements/') && res.request().method() === 'PATCH',
+      ),
+      page.getByLabel('Row 3 skip').check(),
+    ]);
     await page.getByRole('button', { name: /Confirm & Import/i }).click();
     await expect(
       page.getByText(/Import complete: 0 imported · 2 duplicates · 1 skipped/i),

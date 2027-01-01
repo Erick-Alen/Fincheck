@@ -230,29 +230,47 @@ export function StatementImportDialog({
     if (!detail || isReadOnlyGrace || detail.status !== 'READY_FOR_REVIEW' || item.duplicate) {
       return;
     }
+    const detailQueryKey = [...QUERY_KEYS.STATEMENT_IMPORTS, 'detail', detail.id, detailPage];
+    const previousDetail = queryClient.getQueryData<typeof detail>(detailQueryKey);
     setActionError(null);
     setStaleNotice(null);
     setSavingCount(c => c + 1);
+    queryClient.setQueryData(detailQueryKey, (current: typeof detail | undefined) => {
+      if (!current) {
+        return current;
+      }
+      return {
+        ...current,
+        items: current.items.map(existing =>
+          existing.id === item.id
+            ? {
+                ...existing,
+                ...(changes.name !== undefined ? { name: changes.name } : {}),
+                ...(changes.type !== undefined ? { type: changes.type } : {}),
+                ...(changes.categoryId !== undefined ? { categoryId: changes.categoryId } : {}),
+                ...(changes.skip !== undefined ? { skip: changes.skip } : {}),
+              }
+            : existing,
+        ),
+      };
+    });
     try {
       const updated = await statementImportsService.updateItem(detail.id, item.id, {
         revision: detail.revision,
         ...changes,
       });
-      queryClient.setQueryData(
-        [...QUERY_KEYS.STATEMENT_IMPORTS, 'detail', detail.id, detailPage],
-        (current: typeof detail | undefined) => {
-          if (!current) {
-            return current;
-          }
-          return {
-            ...current,
-            ...updated.summary,
-            items: current.items.map(existing =>
-              existing.id === updated.item.id ? updated.item : existing,
-            ),
-          };
-        },
-      );
+      queryClient.setQueryData(detailQueryKey, (current: typeof detail | undefined) => {
+        if (!current) {
+          return current;
+        }
+        return {
+          ...current,
+          ...updated.summary,
+          items: current.items.map(existing =>
+            existing.id === updated.item.id ? updated.item : existing,
+          ),
+        };
+      });
       setNameDrafts(prev => ({ ...prev, [updated.item.id]: updated.item.name }));
     } catch (err) {
       const parsed = extractApiError(err);
@@ -263,6 +281,9 @@ export function StatementImportDialog({
         setNameDrafts({});
         await detailQuery.refetch();
       } else {
+        if (previousDetail) {
+          queryClient.setQueryData(detailQueryKey, previousDetail);
+        }
         setActionError(parsed.message);
       }
     } finally {
