@@ -337,4 +337,137 @@ describe('Dashboard Copilot UI (S5)', () => {
     expect(invalidatedKeys).toContainEqual(QUERY_KEYS.COPILOT_INSIGHTS);
     expect(invalidatedKeys).toContainEqual(QUERY_KEYS.COPILOT_SESSIONS);
   });
+
+  it('calls server session cancel on Cancel click and clears stale streamed insights on confirm (S5)', async () => {
+    const user = userEvent.setup();
+
+    const getInsightsSpy = vi.spyOn(expenseChatService, 'getInsights').mockResolvedValueOnce({
+      items: [],
+    });
+    vi.spyOn(expenseChatService, 'listSessions').mockResolvedValue({
+      items: [],
+      page: 1,
+      pageSize: 20,
+      total: 0,
+    });
+    vi.spyOn(expenseChatService, 'createSession').mockResolvedValue({
+      id: 'sess-s5',
+      revision: 0,
+      createdAt: '2026-12-03T10:00:00.000Z',
+      updatedAt: '2026-12-03T10:00:00.000Z',
+    });
+
+    vi.spyOn(expenseChatService, 'prepareInSession').mockImplementationOnce(
+      async (_input, callbacks) => {
+        callbacks?.onInsight?.({
+          kind: 'budget',
+          month: '2026-12',
+          timeZone: 'UTC',
+          categoryId: 'cat-1',
+          categoryName: 'Food',
+          spent: 80,
+          monthlyLimit: 100,
+          utilizationPercent: 80,
+          status: 'warning',
+        });
+        return {
+          sessionId: 'sess-s5',
+          revision: 1,
+          reply: {
+            kind: 'proposal',
+            action: 'CREATE_EXPENSE',
+            proposalId: 'prop-cancel',
+            preview: {
+              name: 'Café',
+              amountCents: 1500,
+              date: '2026-12-03',
+              account: 'Carteira',
+              bankAccountId: 'acc-1',
+              category: 'Food',
+              categoryId: 'cat-1',
+            },
+          },
+        };
+      },
+    );
+
+    const cancelSpy = vi
+      .spyOn(expenseChatService, 'cancelSessionPreview')
+      .mockResolvedValue({ sessionId: 'sess-s5', revision: 2 });
+
+    renderCopilot();
+    const dialog = within(await screen.findByRole('dialog', { name: 'Fincheck chat' }));
+
+    await user.type(dialog.getByLabelText('Describe your request'), 'Café de R$ 15');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+
+    expect(await dialog.findByText('Café')).toBeVisible();
+    expect(dialog.getByText(/at 80%/)).toBeVisible();
+
+    // 1. Cancel invokes server cancel endpoint with session id & revision
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith('sess-s5', 1);
+    });
+    expect(await dialog.findByText('Expense canceled.')).toBeVisible();
+
+    // 2. Confirm clears stale streamed insights so fresh Analytics data takes precedence
+    vi.spyOn(expenseChatService, 'prepareInSession').mockImplementationOnce(
+      async (_input, callbacks) => {
+        callbacks?.onInsight?.({
+          kind: 'budget',
+          month: '2026-12',
+          timeZone: 'UTC',
+          categoryId: 'cat-1',
+          categoryName: 'Food',
+          spent: 80,
+          monthlyLimit: 100,
+          utilizationPercent: 80,
+          status: 'warning',
+        });
+        return {
+          sessionId: 'sess-s5',
+          revision: 3,
+          reply: {
+            kind: 'proposal',
+            action: 'CREATE_EXPENSE',
+            proposalId: 'prop-confirm',
+            preview: {
+              name: 'Jantar',
+              amountCents: 4000,
+              date: '2026-12-03',
+              account: 'Carteira',
+              bankAccountId: 'acc-1',
+              category: 'Food',
+              categoryId: 'cat-1',
+            },
+          },
+        };
+      },
+    );
+    getInsightsSpy.mockResolvedValue({
+      items: [
+        {
+          kind: 'budget',
+          month: '2026-12',
+          timeZone: 'UTC',
+          categoryId: 'cat-1',
+          categoryName: 'Food',
+          spent: 120,
+          monthlyLimit: 100,
+          utilizationPercent: 120,
+          status: 'exceeded',
+        },
+      ],
+    });
+    vi.spyOn(expenseChatService, 'confirm').mockResolvedValue();
+
+    await user.type(dialog.getByLabelText('Describe your request'), 'Jantar de R$ 40');
+    await user.click(dialog.getByRole('button', { name: 'Send' }));
+    expect(await dialog.findByText('Jantar')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Confirm' }));
+
+    expect(await dialog.findByText(/at 120%/)).toBeVisible();
+    expect(dialog.queryByText(/at 80%/)).toBeNull();
+  });
 });

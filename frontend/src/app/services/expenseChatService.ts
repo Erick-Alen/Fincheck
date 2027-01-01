@@ -127,7 +127,7 @@ export type ChatSession = {
   updatedAt: string;
 };
 
-export type ChatSummaryStatus = 'ANSWERED' | 'PENDING' | 'CONFIRMED' | 'EXPIRED' | 'SUPERSEDED';
+export type ChatSummaryStatus = 'ANSWERED' | 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'EXPIRED' | 'SUPERSEDED';
 
 export type ChatTurnMessage = {
   version: 1;
@@ -220,6 +220,17 @@ export const expenseChatService = {
 
   async deleteSession(sessionId: string): Promise<void> {
     await httpClient.delete(`/transaction-chat/sessions/${sessionId}`);
+  },
+
+  async cancelSessionPreview(
+    sessionId: string,
+    expectedRevision?: number,
+  ): Promise<{ sessionId: string; revision: number }> {
+    const { data } = await httpClient.post<{ sessionId: string; revision: number }>(
+      `/transaction-chat/sessions/${sessionId}/cancel`,
+      expectedRevision !== undefined ? { expectedRevision } : {},
+    );
+    return data;
   },
 
   async getInsights(timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone): Promise<{ items: CopilotInsightCard[] }> {

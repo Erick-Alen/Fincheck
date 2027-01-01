@@ -1,3 +1,4 @@
+import './evals/env-bootstrap';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -524,5 +525,95 @@ describe('Copilot authenticated SSE streaming (S4)', () => {
     await new Promise(r => setTimeout(r, 50));
     expect(capturedSignal?.aborted).toBe(true);
     expect(await prisma.chatMessage.count({ where: { sessionId: session.id } })).toBe(0);
+  });
+
+  it('streams insight cards before prepare resolves and emits validated reply delta chunks before done (S4)', async () => {
+    const a = await createUser('s4-progress');
+    const session = await prisma.chatSession.create({
+      data: { userId: a.user.id, revision: 0 },
+    });
+
+    await prisma.categoryBudget.create({
+      data: { userId: a.user.id, categoryId: a.category.id, monthlyLimit: 100 },
+    });
+    await prisma.transaction.create({
+      data: {
+        userId: a.user.id,
+        bankAccountId: a.account.id,
+        categoryId: a.category.id,
+        name: 'Lunch',
+        value: 95,
+        date: new Date(),
+        type: 'OUTCOME',
+      },
+    });
+
+    let releaseExtractor!: () => void;
+    const gate = new Promise<void>(resolve => {
+      releaseExtractor = resolve;
+    });
+    extractMock.mockImplementationOnce(async () => {
+      await gate;
+      return {
+        scope: 'single',
+        kind: 'get_balance',
+        steps: null,
+      };
+    });
+
+    const receivedChunks: string[] = [];
+    let insightSeenBeforeExtractorResolved = false;
+
+    await new Promise<void>((resolve, reject) => {
+      const req = http.request(
+        `${baseUrl}/transaction-chat/stream`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+            Authorization: `Bearer ${a.token}`,
+          },
+        },
+        res => {
+          expect(res.statusCode).toBe(200);
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => {
+            receivedChunks.push(chunk);
+            const joined = receivedChunks.join('');
+            if (!insightSeenBeforeExtractorResolved && joined.includes('event: insight')) {
+              insightSeenBeforeExtractorResolved = true;
+              releaseExtractor();
+            }
+          });
+          res.on('end', () => resolve());
+          res.on('error', reject);
+        },
+      );
+      req.on('error', reject);
+      req.write(
+        JSON.stringify({
+          sessionId: session.id,
+          expectedRevision: 0,
+          message: 'Qual meu saldo?',
+          timeZone: 'America/Sao_Paulo',
+        }),
+      );
+      req.end();
+    });
+
+    expect(insightSeenBeforeExtractorResolved).toBe(true);
+
+    const frames = parseSseFrames(receivedChunks.join(''));
+    const doneIdx = frames.findIndex(f => f.event === 'done');
+    expect(doneIdx).toBeGreaterThan(1);
+
+    const doneData = frames[doneIdx].data as { reply: { message: string } };
+    const deltasBeforeDone = frames
+      .slice(1, doneIdx)
+      .filter(f => f.event === 'delta')
+      .map(f => (f.data as { text: string }).text);
+    expect(deltasBeforeDone.length).toBeGreaterThan(0);
+    expect(deltasBeforeDone.join(' ')).toBe(doneData.reply.message.trim());
   });
 });

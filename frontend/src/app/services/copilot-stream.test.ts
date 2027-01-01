@@ -247,5 +247,41 @@ describe('Copilot SSE stream client (S4)', () => {
         {},
       ),
     ).rejects.toBeInstanceOf(CopilotStreamProtocolError);
+
+    // Unterminated done frame at EOF (missing \n\n delimiter) must be rejected
+    await expect(
+      consumeSseResponse(
+        makeStreamResponse([
+          new TextEncoder().encode(
+            'event: done\ndata: {"sessionId":"s1","revision":1,"reply":{"kind":"notice","message":"ok"}}',
+          ),
+        ]),
+        {},
+      ),
+    ).rejects.toMatchObject({ name: 'CopilotStreamProtocolError', code: 'INTERRUPTED' });
+
+    // Invalid insight.card shape rejected
+    await expect(
+      consumeSseResponse(
+        makeStreamResponse([
+          new TextEncoder().encode(
+            'event: insight\ndata: {"card":{"kind":"budget","month":"2026-12"}}\n\n',
+          ),
+        ]),
+        {},
+      ),
+    ).rejects.toMatchObject({ name: 'CopilotStreamProtocolError', code: 'MALFORMED_FRAME' });
+
+    // Invalid done.reply shape rejected
+    await expect(
+      consumeSseResponse(
+        makeStreamResponse([
+          new TextEncoder().encode(
+            'event: done\ndata: {"sessionId":"s1","revision":1,"reply":{"kind":"unknown_kind"}}\n\n',
+          ),
+        ]),
+        {},
+      ),
+    ).rejects.toMatchObject({ name: 'CopilotStreamProtocolError', code: 'MALFORMED_FRAME' });
   });
 });

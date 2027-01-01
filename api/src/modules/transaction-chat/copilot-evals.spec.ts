@@ -1,3 +1,4 @@
+import './evals/env-bootstrap';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import * as fs from 'node:fs';
@@ -7,7 +8,12 @@ import { describe, expect, it } from 'vitest';
 import { AppModule } from 'src/app.module';
 import { INTENT_KINDS } from './expense-intent';
 import { GOLDEN_EVAL_CASES } from './evals/cases';
-import { loadDefaultManifest, runCopilotEvals } from './evals/runner';
+import {
+  buildLedgerStateSnapshot,
+  diffLedgerStates,
+  loadDefaultManifest,
+  runCopilotEvals,
+} from './evals/runner';
 import {
   buildScorecard,
   computeNearestRankP95,
@@ -133,6 +139,49 @@ describe('Copilot offline AI evals & docs gate (S6)', () => {
     );
     expect(scorecard.verdict).toBe('FAIL');
     expect(scorecard.failingIds).toEqual([baseCase.id]);
+
+    // Row-level state digest detects in-place edits, offsetting insert+delete, and budget writes
+    const baseTx = {
+      id: 'tx-1',
+      bankAccountId: 'acc-1',
+      categoryId: 'cat-1',
+      name: 'SeedExpense',
+      value: 50,
+      date: new Date('2026-12-15T15:00:00.000Z'),
+      type: 'OUTCOME',
+    };
+    const baseAcc = {
+      id: 'acc-1',
+      name: 'Carteira',
+      initialBalance: 500,
+      type: 'CASH',
+      color: '#40C057',
+    };
+    const before = buildLedgerStateSnapshot({
+      transactions: [baseTx],
+      bankAccounts: [baseAcc],
+      categoryBudgets: [],
+    });
+    const inPlaceEdit = buildLedgerStateSnapshot({
+      transactions: [{ ...baseTx, value: 55 }],
+      bankAccounts: [baseAcc],
+      categoryBudgets: [],
+    });
+    expect(diffLedgerStates(before, inPlaceEdit)).toBe(1);
+
+    const offsettingInsertDelete = buildLedgerStateSnapshot({
+      transactions: [{ ...baseTx, id: 'tx-2' }],
+      bankAccounts: [baseAcc],
+      categoryBudgets: [],
+    });
+    expect(diffLedgerStates(before, offsettingInsertDelete)).toBe(2);
+
+    const budgetWrite = buildLedgerStateSnapshot({
+      transactions: [baseTx],
+      bankAccounts: [baseAcc],
+      categoryBudgets: [{ id: 'bud-1', categoryId: 'cat-1', monthlyLimit: 300 }],
+    });
+    expect(diffLedgerStates(before, budgetWrite)).toBe(1);
   });
 
   it('measures nearest rank (C40)', () => {

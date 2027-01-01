@@ -44,17 +44,14 @@ const ACTION_AT_START_RE = new RegExp(`^${TEMPORAL_LEAD}${ACCOUNT_LEAD}${ACTION_
 const STATED_DATE_RE =
   /\b(?:the day before yesterday|hoje|ontem|anteontem|today|yesterday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{1,2}\s+de\s+(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+\d{4})?|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:(?:,\s*|\s+)\d{4})?)\b/giu;
 
-export function statedTransactionDate(clause: string, candidate?: string): string | undefined {
-  if (!candidate) return undefined;
-  const dates = [...clause.matchAll(STATED_DATE_RE)].map(([date]) => date.toLowerCase());
-  const distinctDates = [...new Set(dates)];
-  if (distinctDates.length !== 1) return undefined;
-
-  const [stated] = distinctDates;
-  if (/^\D+$/.test(stated) || /^\d{4}-\d{2}-\d{2}$/.test(stated)) return stated;
+function matchSingleStatedDate(stated: string, candidate: string, strictExact = false): string | undefined {
+  const lowerCandidate = candidate.trim().toLowerCase();
+  if (/^\D+$/.test(stated) || /^\d{4}-\d{2}-\d{2}$/.test(stated)) {
+    return !strictExact || stated === lowerCandidate ? stated : undefined;
+  }
 
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(candidate);
-  if (!iso) return stated === candidate.toLowerCase() ? candidate : undefined;
+  if (!iso) return stated === lowerCandidate ? candidate : undefined;
   const [, year, month, day] = iso;
 
   const numeric = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/.exec(stated);
@@ -73,6 +70,47 @@ export function statedTransactionDate(clause: string, candidate?: string): strin
   const english = `${formatMonth('en-US')} ${Number(day)}`;
   return [portuguese, `${portuguese} de ${year}`, english, `${english}, ${year}`, `${english} ${year}`].includes(stated)
     ? candidate
+    : undefined;
+}
+
+export function statedMatchingDate(clause: string, candidate?: string, allowMultiple = false): string | undefined {
+  if (!candidate) return undefined;
+  const trimmedCandidate = candidate.trim();
+  if (!trimmedCandidate) return undefined;
+
+  const dates = [...clause.matchAll(STATED_DATE_RE)].map(([date]) => date.toLowerCase());
+  const distinctDates = [...new Set(dates)];
+
+  if (!allowMultiple) {
+    if (distinctDates.length !== 1) return undefined;
+    return matchSingleStatedDate(distinctDates[0], trimmedCandidate, false);
+  }
+
+  if (/^\d{4}-\d{2}$/.test(trimmedCandidate) && locateWordPhrase(clause, trimmedCandidate)) {
+    return trimmedCandidate;
+  }
+  for (const stated of distinctDates) {
+    const matched = matchSingleStatedDate(stated, trimmedCandidate, distinctDates.length > 1);
+    if (matched) return matched;
+  }
+  return undefined;
+}
+
+export function statedTransactionDate(clause: string, candidate?: string): string | undefined {
+  return statedMatchingDate(clause, candidate, false);
+}
+
+export function groundTextField(clause: string, candidate?: string): string | undefined {
+  const trimmed = candidate?.trim();
+  if (!trimmed) return undefined;
+  return locateWordPhrase(clause, trimmed) ? trimmed : undefined;
+}
+
+export function groundCategoryName(clause: string, candidate?: string): string | undefined {
+  const trimmed = candidate?.trim();
+  if (!trimmed) return undefined;
+  return categoryNameAliases(trimmed).some(alias => locateWordPhrase(clause, alias))
+    ? trimmed
     : undefined;
 }
 
@@ -353,24 +391,37 @@ export function groundChatSteps(
       priorAccountNames.push(explicitClauseAccount);
     }
 
-    const isTransactionCreation = rawStep.kind === 'create_expense' || rawStep.kind === 'create_income';
+    const isMutatingTransaction =
+      rawStep.kind === 'create_expense' ||
+      rawStep.kind === 'create_income' ||
+      rawStep.kind === 'delete_expense' ||
+      rawStep.kind === 'delete_income' ||
+      rawStep.kind === 'update_transaction';
+    const isDeleteAccount = rawStep.kind === 'delete_account';
+    const isTransactionUpdate = rawStep.kind === 'update_transaction';
     const name = rawStep.name ?? undefined;
     const dateText = rawStep.dateText ?? undefined;
     const categoryName = rawStep.categoryName ?? undefined;
     groundedSteps.push(
       stripNullishStepFields({
         kind: rawStep.kind,
-        name: !isTransactionCreation || (name && locateWordPhrase(clause, name)) ? name : undefined,
+        name: isMutatingTransaction || isDeleteAccount ? groundTextField(clause, name) : name,
         amountCents,
-        dateText: isTransactionCreation ? statedTransactionDate(clause, dateText) : dateText,
+        dateText: isMutatingTransaction
+          ? statedMatchingDate(clause, dateText, isTransactionUpdate)
+          : dateText,
         accountName: resolvedAccountName,
-        categoryName: !isTransactionCreation || (categoryName && categoryNameAliases(categoryName).some(alias => locateWordPhrase(clause, alias)))
-          ? categoryName
-          : undefined,
+        categoryName: isMutatingTransaction ? groundCategoryName(clause, categoryName) : categoryName,
         transactionType: rawStep.transactionType,
-        targetName: rawStep.targetName,
+        targetName: isTransactionUpdate
+          ? groundTextField(clause, rawStep.targetName)
+          : isDeleteAccount
+            ? statedAccountName(clause, rawStep.targetName)
+            : rawStep.targetName,
         targetAccount: statedAccountName(clause, rawStep.targetAccount),
-        targetDate: rawStep.targetDate,
+        targetDate: isTransactionUpdate
+          ? statedMatchingDate(clause, rawStep.targetDate, true)
+          : rawStep.targetDate,
         targetAmountCents,
         endDate: rawStep.endDate,
       }),

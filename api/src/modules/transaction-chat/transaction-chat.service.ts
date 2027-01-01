@@ -33,9 +33,12 @@ import { ChatActionsService } from './chat-actions.service';
 import { statedAmountCents } from './expense-amount';
 import { accountChangesFromMessage } from './account-intent';
 import {
+  groundCategoryName,
   groundChatSteps,
+  groundTextField,
   locateWordPhrase,
   mergeAccountReplyIntoQueuedStep,
+  statedMatchingDate,
   statedTransactionDate,
 } from './multi-step-grounding';
 import {
@@ -633,11 +636,11 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
         input.timeZone,
         {
           draft: {
-            name: rawName,
+            name: groundTextField(message, rawName),
             amountCents,
-            dateText: rawDateText,
+            dateText: statedTransactionDate(message, rawDateText),
             accountName,
-            categoryName: rawCategoryName,
+            categoryName: groundCategoryName(message, rawCategoryName),
           },
         },
         expiresAt,
@@ -653,13 +656,26 @@ export class TransactionChatService implements OnModuleInit, OnModuleDestroy {
       if (kind === 'update_account') {
         Object.assign(intent, accountChangesFromMessage(message, intent));
       }
+      if (kind === 'delete_account') {
+        intent.name = groundTextField(message, intent.name);
+        intent.targetName = statedAccountName(message, intent.targetName);
+      }
       if (kind === 'update_transaction') {
         const groundedAmounts = groundUpdateTransactionAmounts(message, intent);
         intent.amountCents = groundedAmounts.amountCents;
         intent.targetAmountCents = groundedAmounts.targetAmountCents;
+        intent.name = groundTextField(message, intent.name);
+        intent.dateText = statedMatchingDate(message, intent.dateText, true);
+        intent.categoryName = groundCategoryName(message, intent.categoryName);
+        intent.targetName = groundTextField(message, intent.targetName);
+        intent.targetAccount = statedAccountName(message, intent.targetAccount);
+        intent.targetDate = statedMatchingDate(message, intent.targetDate, true);
       }
       if (kind === 'delete_income') {
         intent.amountCents = amountCents;
+        intent.name = groundTextField(message, intent.name);
+        intent.dateText = statedTransactionDate(message, intent.dateText);
+        intent.categoryName = groundCategoryName(message, intent.categoryName);
       }
       return sessionMode
         ? this.actions.prepare(userId, input.timeZone, intent, expiresAt, sink)

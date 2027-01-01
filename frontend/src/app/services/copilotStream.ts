@@ -54,6 +54,168 @@ const VALID_ERROR_CODES = new Set<StreamErrorCode>([
   'INTERNAL',
 ]);
 
+const VALID_ACTION_PROPOSAL_ACTIONS = new Set([
+  'CREATE_INCOME',
+  'UPDATE_TRANSACTION',
+  'DELETE_INCOME',
+  'CREATE_ACCOUNT',
+  'UPDATE_ACCOUNT',
+  'DELETE_ACCOUNT',
+]);
+
+const VALID_UI_ACTIONS = new Set([
+  'show_amounts',
+  'hide_amounts',
+  'open_filters',
+  'sign_out',
+  'sign_in',
+  'register',
+]);
+
+const VALID_CLARIFICATION_FIELDS = new Set([
+  'name',
+  'amountCents',
+  'dateText',
+  'accountName',
+  'categoryName',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function isValidInsightCard(value: unknown): value is CopilotInsightCard {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value.month) || !isNonEmptyString(value.timeZone)) return false;
+
+  switch (value.kind) {
+    case 'budget':
+      return (
+        typeof value.categoryId === 'string' &&
+        typeof value.categoryName === 'string' &&
+        isFiniteNumber(value.spent) &&
+        isFiniteNumber(value.monthlyLimit) &&
+        isFiniteNumber(value.utilizationPercent) &&
+        (value.status === 'warning' || value.status === 'exceeded')
+      );
+    case 'spike':
+      return (
+        isNonEmptyString(value.previousMonth) &&
+        isFiniteNumber(value.currentOutcome) &&
+        isFiniteNumber(value.previousOutcome) &&
+        isFiniteNumber(value.increasePercent)
+      );
+    case 'unbudgeted':
+      return (
+        (value.categoryId === null || typeof value.categoryId === 'string') &&
+        typeof value.categoryName === 'string' &&
+        isFiniteNumber(value.total)
+      );
+    default:
+      return false;
+  }
+}
+
+function isValidActionProposal(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    value.kind === 'action_proposal' &&
+    typeof value.action === 'string' &&
+    VALID_ACTION_PROPOSAL_ACTIONS.has(value.action) &&
+    isNonEmptyString(value.proposalId) &&
+    typeof value.message === 'string' &&
+    Array.isArray(value.fields) &&
+    value.fields.every(
+      field =>
+        isRecord(field) &&
+        typeof field.label === 'string' &&
+        typeof field.detail === 'string',
+    )
+  );
+}
+
+function isValidChatReply(value: unknown): value is ChatReply {
+  if (!isRecord(value) || typeof value.kind !== 'string') return false;
+
+  switch (value.kind) {
+    case 'clarification':
+      return (
+        isRecord(value.draft) &&
+        typeof value.field === 'string' &&
+        VALID_CLARIFICATION_FIELDS.has(value.field) &&
+        typeof value.message === 'string' &&
+        (value.options === undefined ||
+          (Array.isArray(value.options) &&
+            value.options.every(
+              opt => isRecord(opt) && typeof opt.id === 'string' && typeof opt.name === 'string',
+            )))
+      );
+    case 'expense_selection':
+      return (
+        typeof value.message === 'string' &&
+        Array.isArray(value.options) &&
+        value.options.every(
+          opt =>
+            isRecord(opt) &&
+            typeof opt.id === 'string' &&
+            typeof opt.name === 'string' &&
+            isFiniteNumber(opt.amountCents) &&
+            typeof opt.date === 'string' &&
+            typeof opt.account === 'string',
+        )
+      );
+    case 'proposal':
+      return (
+        isNonEmptyString(value.proposalId) &&
+        (value.action === 'CREATE_EXPENSE' || value.action === 'DELETE_EXPENSE') &&
+        isRecord(value.preview) &&
+        typeof value.preview.name === 'string' &&
+        isFiniteNumber(value.preview.amountCents) &&
+        typeof value.preview.date === 'string' &&
+        typeof value.preview.account === 'string' &&
+        typeof value.preview.bankAccountId === 'string'
+      );
+    case 'action_proposal':
+      return isValidActionProposal(value);
+    case 'action_options':
+      return (
+        typeof value.message === 'string' &&
+        Array.isArray(value.options) &&
+        value.options.every(isValidActionProposal)
+      );
+    case 'ui_action':
+      return (
+        typeof value.action === 'string' &&
+        VALID_UI_ACTIONS.has(value.action) &&
+        typeof value.message === 'string'
+      );
+    case 'result':
+      return (
+        typeof value.message === 'string' &&
+        Array.isArray(value.rows) &&
+        value.rows.every(
+          row =>
+            isRecord(row) &&
+            typeof row.label === 'string' &&
+            (row.detail === undefined || typeof row.detail === 'string'),
+        )
+      );
+    case 'unsupported':
+    case 'notice':
+      return typeof value.message === 'string';
+    default:
+      return false;
+  }
+}
+
 export function isStreamingSupported(): boolean {
   return (
     typeof fetch === 'function' &&
@@ -106,10 +268,10 @@ export function parseSseFrame(rawFrame: string): CopilotStreamEvent {
       }
       return { event: 'delta', data: { text: obj.text } };
     case 'insight':
-      if (!obj.card || typeof obj.card !== 'object') {
+      if (!isValidInsightCard(obj.card)) {
         throw new CopilotStreamProtocolError('MALFORMED_FRAME', 'Invalid insight payload.');
       }
-      return { event: 'insight', data: { card: obj.card as CopilotInsightCard } };
+      return { event: 'insight', data: { card: obj.card } };
     case 'proposal':
       if (!Array.isArray(obj.proposalIds) || !obj.proposalIds.every(id => typeof id === 'string')) {
         throw new CopilotStreamProtocolError('MALFORMED_FRAME', 'Invalid proposal payload.');
@@ -117,10 +279,11 @@ export function parseSseFrame(rawFrame: string): CopilotStreamEvent {
       return { event: 'proposal', data: { proposalIds: obj.proposalIds as string[] } };
     case 'done':
       if (
-        typeof obj.sessionId !== 'string' ||
+        !isNonEmptyString(obj.sessionId) ||
         typeof obj.revision !== 'number' ||
-        !obj.reply ||
-        typeof obj.reply !== 'object'
+        !Number.isInteger(obj.revision) ||
+        obj.revision < 0 ||
+        !isValidChatReply(obj.reply)
       ) {
         throw new CopilotStreamProtocolError('MALFORMED_FRAME', 'Invalid done payload.');
       }
@@ -129,7 +292,7 @@ export function parseSseFrame(rawFrame: string): CopilotStreamEvent {
         data: {
           sessionId: obj.sessionId,
           revision: obj.revision,
-          reply: obj.reply as ChatReply,
+          reply: obj.reply,
         },
       };
     case 'error':
@@ -215,17 +378,7 @@ export async function consumeSseResponse(
     }
 
     if (buffer.trim()) {
-      const frame = parseSseFrame(buffer.trim());
-      if (frame.event === 'done') {
-        doneResult = frame.data;
-      } else if (frame.event === 'error') {
-        throw new CopilotStreamProtocolError(
-          frame.data.code,
-          `Stream terminated with ${frame.data.code}`,
-        );
-      } else {
-        throw new CopilotStreamProtocolError('INTERRUPTED', 'Truncated SSE stream.');
-      }
+      throw new CopilotStreamProtocolError('INTERRUPTED', 'Truncated SSE stream.');
     }
 
     if (!doneResult) {

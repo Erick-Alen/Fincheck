@@ -34,6 +34,7 @@ const USER_INTENT_LABELS: Record<string, string> = {
 
 const ASSISTANT_STATUS_LABELS: Record<string, string> = {
   CONFIRMED: 'Preview confirmed',
+  CANCELLED: 'Preview canceled',
   PENDING: 'Preview pending',
   EXPIRED: 'Preview expired',
   SUPERSEDED: 'Preview superseded',

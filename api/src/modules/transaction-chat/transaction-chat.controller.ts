@@ -32,6 +32,7 @@ import { extractAuditContext } from 'src/shared/http/request-context';
 import { ChatMessageDto } from './chat-message.dto';
 import { ChatTranscriptionService } from './chat-transcription.service';
 import {
+  CancelChatSessionDto,
   CopilotInsightsQueryDto,
   CreateChatSessionDto,
   PaginationQueryDto,
@@ -99,6 +100,44 @@ function mapStreamErrorCode(error: unknown, timedOut: boolean): StreamErrorCode 
     return 'TIMEOUT';
   }
   return 'INTERNAL';
+}
+
+function extractReplyDeltaChunks(reply: unknown): string[] {
+  if (!reply || typeof reply !== 'object') {
+    return [];
+  }
+  const record = reply as Record<string, unknown>;
+  let text = '';
+  if (typeof record.message === 'string' && record.message.trim()) {
+    text = record.message.trim();
+  } else if (record.kind === 'proposal') {
+    text =
+      record.action === 'DELETE_EXPENSE'
+        ? 'Review the expense to delete.'
+        : 'Review the expense before confirming.';
+  }
+  if (!text) {
+    return [];
+  }
+
+  const maxChunkLen = 48;
+  if (text.length <= maxChunkLen) {
+    return [text];
+  }
+  const chunks: string[] = [];
+  let remaining = text;
+  while (remaining.length > maxChunkLen) {
+    let splitAt = remaining.lastIndexOf(' ', maxChunkLen);
+    if (splitAt <= 0) {
+      splitAt = maxChunkLen;
+    }
+    chunks.push(remaining.slice(0, splitAt).trim());
+    remaining = remaining.slice(splitAt).trim();
+  }
+  if (remaining) {
+    chunks.push(remaining);
+  }
+  return chunks.filter(Boolean);
 }
 
 function extractProposalIds(reply: unknown): string[] {
@@ -230,6 +269,24 @@ export class TransactionChatController {
     return this.sessions.deleteSession(userId, sessionId);
   }
 
+  @Post('sessions/:id/cancel')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cancel pending preview proposals in a chat session and record a CANCELLED turn' })
+  @ApiResponse({ status: 200, description: 'Pending proposals invalidated and CANCELLED turn recorded' })
+  @ApiResponse({ status: 400, description: 'Invalid UUID or request payload' })
+  @ApiResponse({ status: 401, description: 'Missing or invalid access token' })
+  @ApiResponse({ status: 403, description: 'Account pending deletion (read-only grace period)' })
+  @ApiResponse({ status: 404, description: 'Session not found' })
+  @ApiResponse({ status: 409, description: 'STALE_SESSION revision mismatch' })
+  @ApiResponse({ status: 429, description: 'Rate limit exceeded' })
+  cancelSessionPreview(
+    @ActiveUserId() userId: string,
+    @Param('id', ParseUUIDPipe) sessionId: string,
+    @Body(STRICT_PIPE) body: CancelChatSessionDto,
+  ) {
+    return this.sessions.cancelPendingPreview(userId, sessionId, body.expectedRevision);
+  }
+
   @Get('insights')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Get deterministic proactive spending insights from Analytics' })
@@ -345,7 +402,20 @@ export class TransactionChatController {
       return true;
     };
 
-    let insightsPromise: Promise<CopilotInsightCard[]> | undefined;
+    let streamClosed = false;
+    let writeChain = Promise.resolve<boolean>(true);
+    const enqueueWrite = (event: string, payload: unknown): Promise<boolean> => {
+      const next = writeChain.then(async prevOk => {
+        if (!prevOk || streamClosed || disconnected || res.destroyed || res.writableEnded) {
+          return false;
+        }
+        return writeFrame(event, payload);
+      });
+      writeChain = next.catch(() => false);
+      return next;
+    };
+
+    let insightsPromise: Promise<void> | undefined;
 
     try {
       const result = (await this.chat.prepare(userId, input, extractAuditContext(req), {
@@ -359,55 +429,83 @@ export class TransactionChatController {
           res.flushHeaders();
           headersFlushed = true;
 
-          await writeFrame('delta', { text: 'Preparing…' });
+          await enqueueWrite('delta', { text: 'Preparing…' });
 
           insightsPromise = this.insights
             .getInsights(userId, input.timeZone)
-            .then(r => r.items)
-            .catch(() => []);
+            .then(async r => {
+              for (const card of r.items) {
+                if (controller.signal.aborted || disconnected || streamClosed) {
+                  return;
+                }
+                const key = `${card.kind}:${card.month}`;
+                if (emittedInsights.has(key)) continue;
+                emittedInsights.add(key);
+                const written = await enqueueWrite('insight', { card });
+                if (!written) return;
+              }
+            })
+            .catch(() => {});
         },
       })) as SessionTurnResult;
 
       if (controller.signal.aborted || disconnected || res.writableEnded) {
+        streamClosed = true;
         return;
       }
 
-      // Emit any proactive insight cards that resolved before completion, deduplicated by kind+month.
+      // Give in-flight insights a brief grace window if they haven't resolved yet.
       if (insightsPromise) {
-        const cards = await Promise.race([
+        await Promise.race([
           insightsPromise,
-          new Promise<CopilotInsightCard[]>(resolve => setTimeout(() => resolve([]), 50)),
+          new Promise<void>(resolve => setTimeout(resolve, 50)),
         ]);
-        for (const card of cards) {
-          if (controller.signal.aborted || disconnected) return;
-          const key = `${card.kind}:${card.month}`;
-          if (emittedInsights.has(key)) continue;
-          emittedInsights.add(key);
-          const written = await writeFrame('insight', { card });
-          if (!written) return;
+      }
+
+      if (controller.signal.aborted || disconnected || res.writableEnded) {
+        streamClosed = true;
+        return;
+      }
+
+      for (const chunk of extractReplyDeltaChunks(result.reply)) {
+        if (controller.signal.aborted || disconnected) {
+          streamClosed = true;
+          return;
+        }
+        const written = await enqueueWrite('delta', { text: chunk });
+        if (!written) {
+          streamClosed = true;
+          return;
         }
       }
 
       const proposalIds = extractProposalIds(result.reply);
       if (proposalIds.length > 0) {
-        const written = await writeFrame('proposal', { proposalIds });
-        if (!written) return;
+        const written = await enqueueWrite('proposal', { proposalIds });
+        if (!written) {
+          streamClosed = true;
+          return;
+        }
       }
 
-      await writeFrame('done', {
+      await enqueueWrite('done', {
         sessionId: result.sessionId,
         revision: result.revision,
         reply: result.reply,
       });
+      streamClosed = true;
 
       if (!res.writableEnded && !res.destroyed) {
         res.end();
       }
     } catch (error) {
+      streamClosed = true;
       if (!headersFlushed) {
         // Let NestJS global exception filter format pre-header HTTP errors as JSON.
         throw error;
       }
+
+      await writeChain.catch(() => false);
 
       if (disconnected && !timedOut) {
         if (!res.writableEnded && !res.destroyed) {

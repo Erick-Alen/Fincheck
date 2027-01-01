@@ -1,3 +1,4 @@
+import './evals/env-bootstrap';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -528,5 +529,194 @@ describe('Copilot grounding and confirmation (S2)', () => {
       .expect(200);
     expect(detailAfterExp.body.turns[2].assistant.status).toBe('EXPIRED');
     expect(await prisma.transaction.count({ where: { userId: a.user.id } })).toBe(0);
+  });
+
+  it('drops ungrounded extractor fields on destructive delete/update previews and multi-step payloads (S2)', async () => {
+    const a = await createUser('s2-destructive');
+    const otherCat = await prisma.category.create({
+      data: { userId: a.user.id, name: 'Transport', icon: 'transport', type: 'OUTCOME' },
+    });
+    await prisma.transaction.createMany({
+      data: [
+        {
+          userId: a.user.id,
+          bankAccountId: a.account.id,
+          categoryId: a.category.id,
+          name: 'Mercado',
+          value: 40,
+          date: new Date('2026-12-03T15:00:00.000Z'),
+          type: 'OUTCOME',
+        },
+        {
+          userId: a.user.id,
+          bankAccountId: a.account.id,
+          categoryId: otherCat.id,
+          name: 'Uber',
+          value: 40,
+          date: new Date('2026-12-05T15:00:00.000Z'),
+          type: 'OUTCOME',
+        },
+      ],
+    });
+
+    const session = await prisma.chatSession.create({
+      data: { userId: a.user.id, revision: 0 },
+    });
+
+    // 1. Single-step delete_expense with fabricated name/date/category cannot narrow to wrong record
+    extractMock.mockResolvedValueOnce({
+      scope: 'single',
+      kind: 'delete_expense',
+      name: 'Uber', // fabricated (not in user text)
+      amountCents: 4000,
+      dateText: '2026-12-05', // fabricated
+      accountName: 'Carteira', // fabricated
+      categoryName: 'Transport', // fabricated
+      steps: null,
+    });
+    const delRes = await request(app.getHttpServer())
+      .post('/transaction-chat/messages')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({
+        sessionId: session.id,
+        expectedRevision: 0,
+        message: 'Apague a despesa de R$ 40',
+        timeZone: 'America/Sao_Paulo',
+      })
+      .expect(200);
+    // Because fabricated filters were dropped, both R$ 40 expenses match -> asks user to choose instead of deleting Uber
+    expect(delRes.body.reply.kind).toBe('expense_selection');
+    expect(delRes.body.reply.options).toHaveLength(2);
+
+    // 2. Single-step update_transaction with fabricated target/replacement fields drops them
+    extractMock.mockResolvedValueOnce({
+      scope: 'single',
+      kind: 'update_transaction',
+      targetName: 'Mercado',
+      targetDate: '2026-12-03', // fabricated
+      targetAccount: 'Carteira', // fabricated
+      name: 'FabricatedRename', // fabricated replacement
+      amountCents: 5500,
+      dateText: '2026-12-20', // fabricated replacement date
+      categoryName: 'Transport', // fabricated replacement category
+      accountName: 'Carteira', // fabricated replacement account
+      steps: null,
+    });
+    const updRes = await request(app.getHttpServer())
+      .post('/transaction-chat/messages')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({
+        sessionId: session.id,
+        expectedRevision: 1,
+        message: 'Altere o valor de Mercado para R$ 55',
+        timeZone: 'America/Sao_Paulo',
+      })
+      .expect(200);
+    expect(updRes.body.reply.kind).toBe('action_proposal');
+    expect(updRes.body.reply.action).toBe('UPDATE_TRANSACTION');
+    const fields = updRes.body.reply.fields as Array<{ label: string; detail: string }>;
+    // Original name, date, and category are preserved; only grounded amount changed to R$ 55,00
+    expect(fields.find(f => f.label === 'Transaction')?.detail).toBe('Mercado');
+    expect(fields.find(f => f.label === 'Amount')?.detail).toMatch(/55,00/);
+    expect(fields.find(f => f.label === 'Date')?.detail).toBe('2026-12-03');
+    expect(fields.find(f => f.label === 'Category')?.detail).toBe('Food');
+
+    // 3. Combined multi-step payload with fabricated delete/update fields drops ungrounded fields
+    extractMock.mockResolvedValueOnce({
+      scope: 'multiple',
+      kind: 'update_transaction',
+      steps: [
+        {
+          kind: 'update_transaction',
+          clause: 'Altere Mercado para R$ 60',
+          targetName: 'Mercado',
+          name: 'HackedName', // fabricated
+          amountCents: 6000,
+          dateText: '2026-12-25', // fabricated
+          categoryName: 'Transport', // fabricated
+        },
+        {
+          kind: 'delete_expense',
+          clause: 'apague a despesa de R$ 40',
+          name: 'Uber', // fabricated
+          amountCents: 4000,
+          dateText: '2026-12-05', // fabricated
+          categoryName: 'Transport', // fabricated
+        },
+      ],
+    });
+    const multiRes = await request(app.getHttpServer())
+      .post('/transaction-chat/messages')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({
+        sessionId: session.id,
+        expectedRevision: 2,
+        message: 'Altere Mercado para R$ 60 e apague a despesa de R$ 40',
+        timeZone: 'America/Sao_Paulo',
+      })
+      .expect(200);
+    expect(multiRes.body.reply.kind).toBe('action_proposal');
+    const multiFields = multiRes.body.reply.fields as Array<{ label: string; detail: string }>;
+    expect(multiFields.find(f => f.label === 'Transaction')?.detail).toBe('Mercado');
+    expect(multiFields.find(f => f.label === 'Date')?.detail).toBe('2026-12-03');
+    expect(multiFields.find(f => f.label === 'Category')?.detail).toBe('Food');
+    // Remaining step for delete_expense also dropped fabricated name/date/category
+    expect(multiRes.body.reply.remainingSteps).toHaveLength(1);
+    expect(multiRes.body.reply.remainingSteps[0]).toEqual({
+      kind: 'delete_expense',
+      amountCents: 4000,
+    });
+  });
+
+  it('cancels a persisted session preview, invalidates its proposal, and records a CANCELLED turn (S5)', async () => {
+    const a = await createUser('s5-cancel');
+    const session = await prisma.chatSession.create({
+      data: { userId: a.user.id, revision: 0 },
+    });
+
+    extractMock.mockResolvedValueOnce({
+      scope: 'single',
+      kind: 'create_expense',
+      name: 'Café',
+      amountCents: 1500,
+      dateText: '2026-12-03',
+      accountName: 'Carteira',
+      categoryName: 'Food',
+      steps: null,
+    });
+    const prepared = await request(app.getHttpServer())
+      .post('/transaction-chat/messages')
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({
+        sessionId: session.id,
+        expectedRevision: 0,
+        message: 'Café de R$ 15 em 2026-12-03 na Carteira categoria Food',
+        timeZone: 'America/Sao_Paulo',
+      })
+      .expect(200);
+    const proposalId = prepared.body.reply.proposalId as string;
+
+    const cancelled = await request(app.getHttpServer())
+      .post(`/transaction-chat/sessions/${session.id}/cancel`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .send({ expectedRevision: 1 })
+      .expect(200);
+    expect(cancelled.body).toEqual({ sessionId: session.id, revision: 2 });
+
+    // Proposal can never be confirmed after cancel
+    await request(app.getHttpServer())
+      .post(`/transaction-chat/proposals/${proposalId}/confirm`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .expect(404);
+
+    const detail = await request(app.getHttpServer())
+      .get(`/transaction-chat/sessions/${session.id}`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .expect(200);
+    expect(detail.body.revision).toBe(2);
+    expect(detail.body.turns).toHaveLength(2);
+    expect(detail.body.turns[0].assistant.status).toBe('SUPERSEDED');
+    expect(detail.body.turns[1].user.status).toBe('CANCELLED');
+    expect(detail.body.turns[1].assistant.status).toBe('CANCELLED');
   });
 });

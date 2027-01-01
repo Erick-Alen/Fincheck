@@ -1,3 +1,4 @@
+import './evals/env-bootstrap';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';

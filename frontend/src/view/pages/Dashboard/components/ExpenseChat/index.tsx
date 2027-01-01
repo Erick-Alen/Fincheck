@@ -235,11 +235,12 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
   const [loadingSession, setLoadingSession] = useState(false);
   const [streamDelta, setStreamDelta] = useState<string>('');
   const [streamInsights, setStreamInsights] = useState<CopilotInsightCard[]>([]);
+  const [streamInsightsUpdatedAt, setStreamInsightsUpdatedAt] = useState<number>(0);
   const [followUp, setFollowUp] = useState<Clarification | ExpenseSelection | ActionSelection | DashboardChatReply>();
   const [proposal, setProposal] = useState<Proposal>();
   const [queueState, setQueueState] = useState<QueueState>();
   const [pendingAccountStep, setPendingAccountStep] = useState<QueuedChatStep>();
-  const [pending, setPending] = useState<'message' | 'confirm'>();
+  const [pending, setPending] = useState<'message' | 'confirm' | 'cancel'>();
   const [dictation, setDictation] = useState<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState(30);
   const [error, setError] = useState('');
@@ -291,10 +292,13 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     retry: false,
   });
 
-  const visibleInsights = useMemo(
-    () => mergeInsightCards(insightsQuery.data?.items ?? [], streamInsights),
-    [insightsQuery.data?.items, streamInsights],
-  );
+  const visibleInsights = useMemo(() => {
+    const queryItems = insightsQuery.data?.items ?? [];
+    if (insightsQuery.dataUpdatedAt > streamInsightsUpdatedAt) {
+      return mergeInsightCards([], queryItems);
+    }
+    return mergeInsightCards(queryItems, streamInsights);
+  }, [insightsQuery.data?.items, insightsQuery.dataUpdatedAt, streamInsights, streamInsightsUpdatedAt]);
 
   const abortActiveStream = useCallback(() => {
     streamSeqRef.current += 1;
@@ -350,6 +354,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     setEntries([]);
     setHistoryTurns([]);
     setStreamInsights([]);
+    setStreamInsightsUpdatedAt(0);
     setFollowUp(undefined);
     setProposal(undefined);
     setQueueState(undefined);
@@ -594,6 +599,8 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
       sessionRef.current = { id: detail.id, revision: detail.revision };
       setHistoryTurns(detail.turns);
       setEntries([]);
+      setStreamInsights([]);
+      setStreamInsightsUpdatedAt(0);
       setFollowUp(undefined);
       setProposal(undefined);
       setQueueState(undefined);
@@ -673,6 +680,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
         onInsight: card => {
           if (streamSeqRef.current === seq && !signal.aborted) {
             setStreamInsights(prev => mergeInsightCards(prev, [card]));
+            setStreamInsightsUpdatedAt(Date.now());
           }
         },
       },
@@ -850,6 +858,8 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     try {
       await expenseChatService.confirm(activeProposal.proposalId);
       setProposal(undefined);
+      setStreamInsights([]);
+      setStreamInsightsUpdatedAt(0);
       setEntries(previous => [...previous, {
         speaker: 'assistant',
         text: confirmation[activeProposal.action].done,
@@ -918,6 +928,64 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
     } finally {
       setPending(undefined);
     }
+  }
+
+  async function handleCancelProposal() {
+    if (!proposal || pending || isPendingDeletion) {
+      return;
+    }
+    const activeProposal = proposal;
+    const wasQueued = Boolean(queueState);
+    const isDeleting = Boolean(deleting);
+    const activeSessionId = sessionRef.current.id;
+    const activeRevision = sessionRef.current.revision;
+
+    if (activeSessionId) {
+      setPending('cancel');
+      setError('');
+      try {
+        const res = await expenseChatService.cancelSessionPreview(activeSessionId, activeRevision);
+        setSessionId(res.sessionId);
+        setRevision(res.revision);
+        sessionRef.current = { id: res.sessionId, revision: res.revision };
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSIONS }),
+          queryClient.invalidateQueries({ queryKey: QUERY_KEYS.COPILOT_SESSION_DETAIL }),
+        ]);
+      } catch (failure) {
+        const { status, code } = extractErrorStatus(failure);
+        if (status === 401) {
+          signOut();
+          return;
+        }
+        if (status === 409 || code === 'STALE_SESSION') {
+          setError('Conversation updated elsewhere. Reloaded latest state.');
+          void reloadSessionDetail(activeSessionId);
+          return;
+        }
+        setError('Could not cancel the preview. Try again.');
+        return;
+      } finally {
+        setPending(undefined);
+      }
+    }
+
+    setProposal(undefined);
+    setFollowUp(undefined);
+    setQueueState(undefined);
+    setPendingAccountStep(undefined);
+    setMessage('');
+    setError('');
+    setEntries(previous => [...previous, {
+      speaker: 'assistant',
+      text: wasQueued
+        ? 'Canceled remaining actions.'
+        : isDeleting
+          ? 'Deletion canceled.'
+          : activeProposal.action === 'CREATE_EXPENSE'
+            ? 'Expense canceled.'
+            : 'Change canceled.',
+    }]);
   }
 
   function runDashboardAction(action: DashboardChatReply['action']) {
@@ -1282,7 +1350,11 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
               {pending && (
                 <div className='flex items-center justify-between gap-2'>
                   <p role='status' className='text-sm text-gray-700 dark:text-gray-300'>
-                    {pending === 'message' ? (streamDelta || 'Preparing response…') : 'Confirming change…'}
+                    {pending === 'message'
+                      ? (streamDelta || 'Preparing response…')
+                      : pending === 'cancel'
+                        ? 'Canceling preview…'
+                        : 'Confirming change…'}
                   </p>
                   {pending === 'message' && (
                     <Button
@@ -1339,19 +1411,7 @@ export function ExpenseChat({ open, onOpenChange, returnFocusRef }: ExpenseChatP
                 <>
                   {!dictating && (
                     <div className='flex flex-wrap justify-end gap-2'>
-                      <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
-                        const wasQueued = Boolean(queueState);
-                        setProposal(undefined);
-                        setFollowUp(undefined);
-                        setQueueState(undefined);
-                        setPendingAccountStep(undefined);
-                        setMessage('');
-                        setError('');
-                        setEntries(previous => [...previous, { speaker: 'assistant', text: wasQueued
-                          ? 'Canceled remaining actions.'
-                          : deleting ? 'Deletion canceled.'
-                          : proposal.action === 'CREATE_EXPENSE' ? 'Expense canceled.' : 'Change canceled.' }]);
-                      }}>Cancel</Button>
+                      <Button type='button' variant='ghost' disabled={!!pending} onClick={() => void handleCancelProposal()}>Cancel</Button>
                       {proposal.action === 'CREATE_EXPENSE' && <Button type='button' variant='ghost' disabled={!!pending} onClick={() => {
                         setError('');
                         setEditing(true);

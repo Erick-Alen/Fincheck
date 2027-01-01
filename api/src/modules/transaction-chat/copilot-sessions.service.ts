@@ -250,6 +250,125 @@ export class CopilotSessionsService {
     });
   }
 
+  async cancelPendingPreview(
+    userId: string,
+    sessionId: string,
+    expectedRevision?: number,
+    now: Date = new Date(),
+  ): Promise<{ sessionId: string; revision: number }> {
+    return this.prisma.$transaction(async database => {
+      await assertOwnerActiveUnderLock(database, userId, now);
+
+      const lockedSessions = await database.$queryRaw<
+        Array<{ id: string; revision: number }>
+      >`
+        SELECT id, revision FROM chat_sessions
+        WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
+        FOR UPDATE
+      `;
+      const lockedSession = lockedSessions[0];
+      if (!lockedSession) {
+        throw new NotFoundException('Chat session not found.');
+      }
+      if (expectedRevision !== undefined && lockedSession.revision !== expectedRevision) {
+        throw new StaleSessionException();
+      }
+
+      await database.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM expense_chat_proposals
+        WHERE user_id = ${userId}::uuid
+        ORDER BY id ASC
+        FOR UPDATE
+      `;
+
+      const priorAssistantMessages = await database.chatMessage.findMany({
+        where: {
+          sessionId,
+          userId,
+          role: 'ASSISTANT',
+        },
+        orderBy: { sequence: 'asc' },
+        select: { id: true, summary: true },
+      });
+
+      const pendingMessageIds: string[] = [];
+      let lastPendingSummary: ChatSummaryV1 | undefined;
+      for (const msg of priorAssistantMessages) {
+        const parsed = parseStoredSummary(msg.summary);
+        if (parsed.status === 'PENDING') {
+          pendingMessageIds.push(msg.id);
+          lastPendingSummary = parsed;
+          await database.chatMessage.update({
+            where: { id: msg.id },
+            data: {
+              summary: summaryToPrismaJson({ ...parsed, status: 'SUPERSEDED' }),
+            },
+          });
+        }
+      }
+
+      if (pendingMessageIds.length > 0) {
+        await database.expenseChatProposal.deleteMany({
+          where: {
+            userId,
+            messageId: { in: pendingMessageIds },
+            transactionId: null,
+          },
+        });
+      }
+
+      const nextRevision = lockedSession.revision + 1;
+      const userSequence = 2 * nextRevision - 1;
+      const assistantSequence = 2 * nextRevision;
+
+      const userSummary = sanitizeChatSummary({
+        version: 1,
+        intentKind: lastPendingSummary?.intentKind,
+        status: 'CANCELLED',
+      });
+      const assistantSummary = sanitizeChatSummary({
+        version: 1,
+        intentKind: lastPendingSummary?.intentKind,
+        replyKind: 'notice',
+        action: lastPendingSummary?.action,
+        status: 'CANCELLED',
+      });
+
+      await database.chatMessage.create({
+        data: {
+          userId,
+          sessionId,
+          sequence: userSequence,
+          role: 'USER',
+          summary: summaryToPrismaJson(userSummary),
+        },
+      });
+
+      await database.chatMessage.create({
+        data: {
+          userId,
+          sessionId,
+          sequence: assistantSequence,
+          role: 'ASSISTANT',
+          summary: summaryToPrismaJson(assistantSummary),
+        },
+      });
+
+      await database.chatSession.update({
+        where: { id: sessionId },
+        data: {
+          revision: nextRevision,
+          updatedAt: now,
+        },
+      });
+
+      return {
+        sessionId,
+        revision: nextRevision,
+      };
+    });
+  }
+
   async assertSessionReady(
     userId: string,
     sessionId: string,

@@ -7,6 +7,7 @@ export const CHAT_SUMMARY_STATUSES = [
   'ANSWERED',
   'PENDING',
   'CONFIRMED',
+  'CANCELLED',
   'EXPIRED',
   'SUPERSEDED',
 ] as const;

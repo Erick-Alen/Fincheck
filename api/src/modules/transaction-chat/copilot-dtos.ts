@@ -4,6 +4,13 @@ import { BaseChatMessageDto } from './chat-message.dto';
 
 export class CreateChatSessionDto {}
 
+export class CancelChatSessionDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedRevision?: number;
+}
+
 export class PaginationQueryDto {
   @IsOptional()
   @Type(() => Number)

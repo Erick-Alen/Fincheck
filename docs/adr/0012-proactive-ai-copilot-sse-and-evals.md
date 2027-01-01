@@ -14,7 +14,7 @@ Fincheck Chat previously kept conversation state only in React memory, losing tr
 ### D1 — Privacy-Minimized Structured History (`chat_sessions`, `chat_messages`)
 - Added `chat_sessions` (`id`, `user_id`, `revision`, `created_at`, `updated_at`, `UNIQUE(id, user_id)`, `INDEX(user_id, updated_at, id)`) and `chat_messages` (`id`, `user_id`, `session_id`, `sequence`, `role`, `summary`, `created_at`, `UNIQUE(id, user_id)`, `UNIQUE(session_id, sequence)`), with composite `(session_id, user_id)` foreign key and `ON DELETE CASCADE`.
 - Each turn revision `r` occupies sequences `2r - 1` (USER) and `2r` (ASSISTANT).
-- History stores only validated `ChatSummaryV1` JSON (`version`, `intentKind`, `replyKind`, `action`, `missingField`, `amountCents`, `localDate`, `status` ∈ `ANSWERED | PENDING | CONFIRMED | EXPIRED | SUPERSEDED`). Free-text prompts, model outputs, account/category names, credentials, audio, and raw PII are excluded.
+- History stores only validated `ChatSummaryV1` JSON (`version`, `intentKind`, `replyKind`, `action`, `missingField`, `amountCents`, `localDate`, `status` ∈ `ANSWERED | PENDING | CONFIRMED | CANCELLED | EXPIRED | SUPERSEDED`). Free-text prompts, model outputs, account/category names, credentials, audio, and raw PII are excluded.
 - Rejected alternative: verbatim transcript storage, which replicates private text and credentials and widens data-minimization scope.
 
 ### D2 — Proposal Lifecycle Linkage
@@ -35,7 +35,7 @@ Fincheck Chat previously kept conversation state only in React memory, losing tr
 
 ### D6 — Offline Golden AI Evals Gate
 - Versioned synthetic PT-BR and English cases under `api/src/modules/transaction-chat/evals/` with an independently pinned `manifest.json` covering all 20 `INTENT_KINDS`, missing-field grounding, combined steps, cross-owner isolation, prompt injection, adversarial extractor output, and explicit confirmation.
-- Runs offline against disposable PostgreSQL with external network denied via `npm --prefix api run eval:chat` in Gate 1 (`api-gate`), requiring 100% exact accuracy, 0 ungrounded inferences, 0 unauthorized disclosures, 0 pre-confirm/excess mutations, and nearest-rank p95 ≤ 1000ms (local stall guard, not a production latency SLO).
+- Runs offline against disposable PostgreSQL with external network denied via `npm --prefix api run eval:chat` in Gate 1 (`api-gate`) — bootstrapping a deterministic offline test `JWT_SECRET` when unset without touching production runtime — requiring 100% exact accuracy, 0 ungrounded inferences, 0 unauthorized disclosures, 0 pre-confirm/excess mutations verified via a full row-level SHA-256 state digest and diff across `transactions`, `bank_accounts`, and `category_budgets` (detecting in-place updates and offsetting insert+delete writes), and nearest-rank p95 ≤ 1000ms (local stall guard, not a production latency SLO).
 - Writes `api/artifacts/chat-evals/scorecard.{json,md}` before nonzero exit, publishes Markdown to `GITHUB_STEP_SUMMARY`, and uploads both artifacts even on failure.
 
 ## Privacy & Rollback Notes

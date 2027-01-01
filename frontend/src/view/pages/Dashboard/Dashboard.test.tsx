@@ -161,6 +161,17 @@ async function renderApp({
         201,
       );
     }
+    if (
+      config.method === 'post' &&
+      config.url?.startsWith('/transaction-chat/sessions/') &&
+      config.url.endsWith('/cancel')
+    ) {
+      sessionRevision += 1;
+      return reply(config, {
+        sessionId: 'test-session-1',
+        revision: sessionRevision,
+      });
+    }
     if (handleChat && config.method === 'post' && config.url?.startsWith('/transaction-chat/')) {
       return handleChat(config);
     }
@@ -1488,7 +1499,7 @@ describe('Fincheck chat', () => {
     expect(await dialog.findByText('How much did you spend in BRL?')).toBeVisible();
     expect(JSON.parse(String(handleChat.mock.lastCall?.[0].data))).toEqual({
       sessionId: 'test-session-1',
-      expectedRevision: 2,
+      expectedRevision: 3,
       message: 'Gastei sem valor e mostre saldo', timeZone: expect.any(String),
     });
 
@@ -1502,7 +1513,7 @@ describe('Fincheck chat', () => {
     expect(await dialog.findByText('Current balance displayed.')).toBeVisible();
     expect(JSON.parse(String(handleChat.mock.lastCall?.[0].data))).toEqual({
       sessionId: 'test-session-1',
-      expectedRevision: 4,
+      expectedRevision: 5,
       message: 'Mostre meu saldo', timeZone: expect.any(String),
     });
   });

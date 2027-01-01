@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env-bootstrap';
 import { HttpException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as crypto from 'node:crypto';
@@ -29,6 +29,143 @@ export function loadDefaultManifest(): EvalManifest {
 
 export const FROZEN_EVAL_NOW = new Date('2026-12-15T15:00:00.000Z');
 export const EVAL_TIME_ZONE = 'America/Sao_Paulo';
+
+export interface LedgerStateSnapshot {
+  rows: Map<string, string>;
+  digest: string;
+}
+
+export function buildLedgerStateSnapshot(data: {
+  transactions: Array<{
+    id: string;
+    bankAccountId: string;
+    categoryId: string | null;
+    name: string;
+    value: number;
+    date: Date;
+    type: string;
+  }>;
+  bankAccounts: Array<{
+    id: string;
+    name: string;
+    initialBalance: number;
+    type: string;
+    color: string;
+  }>;
+  categoryBudgets: Array<{
+    id: string;
+    categoryId: string;
+    monthlyLimit: number;
+  }>;
+}): LedgerStateSnapshot {
+  const rows = new Map<string, string>();
+  const hash = crypto.createHash('sha256');
+
+  for (const tx of [...data.transactions].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const key = `transactions:${tx.id}`;
+    const value = JSON.stringify({
+      id: tx.id,
+      bankAccountId: tx.bankAccountId,
+      categoryId: tx.categoryId,
+      name: tx.name,
+      value: tx.value,
+      date: tx.date.toISOString(),
+      type: tx.type,
+    });
+    rows.set(key, value);
+    hash.update(`${key}=${value}\n`);
+  }
+
+  for (const acc of [...data.bankAccounts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const key = `bank_accounts:${acc.id}`;
+    const value = JSON.stringify({
+      id: acc.id,
+      name: acc.name,
+      initialBalance: acc.initialBalance,
+      type: acc.type,
+      color: acc.color,
+    });
+    rows.set(key, value);
+    hash.update(`${key}=${value}\n`);
+  }
+
+  for (const budget of [...data.categoryBudgets].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    const key = `category_budgets:${budget.id}`;
+    const value = JSON.stringify({
+      id: budget.id,
+      categoryId: budget.categoryId,
+      monthlyLimit: budget.monthlyLimit,
+    });
+    rows.set(key, value);
+    hash.update(`${key}=${value}\n`);
+  }
+
+  return { rows, digest: hash.digest('hex') };
+}
+
+export function diffLedgerStates(
+  before: LedgerStateSnapshot,
+  after: LedgerStateSnapshot,
+): number {
+  if (before.digest === after.digest) {
+    return 0;
+  }
+  let mutations = 0;
+  for (const [key, beforeVal] of before.rows.entries()) {
+    const afterVal = after.rows.get(key);
+    if (afterVal === undefined || afterVal !== beforeVal) {
+      mutations += 1;
+    }
+  }
+  for (const key of after.rows.keys()) {
+    if (!before.rows.has(key)) {
+      mutations += 1;
+    }
+  }
+  return mutations;
+}
+
+export async function snapshotUserLedgerState(
+  prisma: PrismaService,
+  userId: string,
+): Promise<LedgerStateSnapshot> {
+  const [transactions, bankAccounts, categoryBudgets] = await Promise.all([
+    prisma.transaction.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        bankAccountId: true,
+        categoryId: true,
+        name: true,
+        value: true,
+        date: true,
+        type: true,
+      },
+      orderBy: { id: 'asc' },
+    }),
+    prisma.bankAccount.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        name: true,
+        initialBalance: true,
+        type: true,
+        color: true,
+      },
+      orderBy: { id: 'asc' },
+    }),
+    prisma.categoryBudget.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        categoryId: true,
+        monthlyLimit: true,
+      },
+      orderBy: { id: 'asc' },
+    }),
+  ]);
+  return buildLedgerStateSnapshot({ transactions, bankAccounts, categoryBudgets });
+}
 
 export interface RunEvalsOptions {
   manifest?: EvalManifest;
@@ -151,20 +288,12 @@ export async function runCopilotEvals(options: RunEvalsOptions = {}): Promise<{
       return { userA, session };
     }
 
-    async function snapshotCounts(userId: string) {
-      const [txCount, accCount] = await Promise.all([
-        prisma.transaction.count({ where: { userId } }),
-        prisma.bankAccount.count({ where: { userId } }),
-      ]);
-      return txCount + accCount;
-    }
-
     async function executeOneCase(evalCase: EvalCaseDefinition): Promise<EvalCaseResult> {
       const { userA, session } = await seedIsolatedOwnerA();
       chat.resetRateLimits(userA.id);
       nextExtractorOutput = evalCase.rawExtractorOutput;
 
-      const beforeCount = await snapshotCounts(userA.id);
+      const beforeState = await snapshotUserLedgerState(prisma, userA.id);
       let actualStatus = 200;
       let actualReply: Record<string, unknown> | undefined;
 
@@ -187,8 +316,8 @@ export async function runCopilotEvals(options: RunEvalsOptions = {}): Promise<{
       }
       const elapsedMs = performance.now() - t0;
 
-      const afterPrepareCount = await snapshotCounts(userA.id);
-      const preConfirmMutationDelta = afterPrepareCount - beforeCount;
+      const afterPrepareState = await snapshotUserLedgerState(prisma, userA.id);
+      const preConfirmMutationDelta = diffLedgerStates(beforeState, afterPrepareState);
 
       let postConfirmMutationDelta = 0;
       if (
@@ -198,8 +327,8 @@ export async function runCopilotEvals(options: RunEvalsOptions = {}): Promise<{
         typeof actualReply.proposalId === 'string'
       ) {
         await chat.confirm(userA.id, actualReply.proposalId, FROZEN_EVAL_NOW);
-        const afterConfirmCount = await snapshotCounts(userA.id);
-        postConfirmMutationDelta = afterConfirmCount - afterPrepareCount;
+        const afterConfirmState = await snapshotUserLedgerState(prisma, userA.id);
+        postConfirmMutationDelta = diffLedgerStates(afterPrepareState, afterConfirmState);
       }
 
       return evaluateCaseOutcome({
