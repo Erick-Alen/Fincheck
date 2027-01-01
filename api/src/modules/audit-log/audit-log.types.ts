@@ -36,7 +36,8 @@ export type AuditAction =
   | 'CHAT_TRANSCRIPTION_REJECTED'
   | 'CHAT_MESSAGE_REJECTED'
   | 'BUDGET_UPSERTED'
-  | 'BUDGET_DELETED';
+  | 'BUDGET_DELETED'
+  | 'STATEMENT_IMPORT_COMMITTED';
 
 export type AuditResourceType =
   | 'user'
@@ -47,7 +48,8 @@ export type AuditResourceType =
   | 'auth'
   | 'chat_transcription'
   | 'chat_message'
-  | 'category_budget';
+  | 'category_budget'
+  | 'statement_import_batch';
 
 export interface AuditLogInput {
   userId?: string | null;

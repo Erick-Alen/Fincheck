@@ -1,14 +1,16 @@
 import { DropdownMenu } from '@/view/components/Dropdown';
 import { BankAccountIcon } from '@/view/components/icons/BankAccountIcon';
 import { CategoryIcon } from '@/view/components/icons/categories/CategoryIcon';
-import { ChatBubbleIcon, PlusIcon } from '@radix-ui/react-icons';
+import { ChatBubbleIcon, PlusIcon, UploadIcon } from '@radix-ui/react-icons';
 import { useRef, useState } from 'react';
 import { ExpenseChat } from '../ExpenseChat';
+import { StatementImportDialog } from '../StatementImport';
 import { useDashboard } from '../DashboardContext/useDashboardContext';
 
 export const Fab = () => {
   const { openNewAccountModal, openNewTransactionModal } = useDashboard();
   const [chatOpen, setChatOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className='fixed right-4 bottom-4'>
@@ -33,6 +35,12 @@ export const Fab = () => {
             </span>
             Fincheck chat
           </DropdownMenu.Item>
+          <DropdownMenu.Item className='gap-2 px-3 py-2 [&>svg]:h-10 [&>svg]:w-10 [&>svg]:shrink-0' onClick={() => setImportOpen(true)}>
+            <span aria-hidden='true' className='grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 dark:bg-teal-900/40 text-teal-800 dark:text-teal-300'>
+              <UploadIcon className='h-5 w-5' />
+            </span>
+            Import statement
+          </DropdownMenu.Item>
           <DropdownMenu.Item className='gap-2 px-3 py-2 [&>svg]:h-10 [&>svg]:w-10 [&>svg]:shrink-0' onClick={openNewAccountModal}>
             <BankAccountIcon />
             New Account
@@ -40,6 +48,7 @@ export const Fab = () => {
         </DropdownMenu.PortalContent>
       </DropdownMenu.Root>
       <ExpenseChat open={chatOpen} onOpenChange={setChatOpen} returnFocusRef={trigger} />
+      <StatementImportDialog open={importOpen} onOpenChange={setImportOpen} returnFocusRef={trigger} />
     </div>
   );
 };
