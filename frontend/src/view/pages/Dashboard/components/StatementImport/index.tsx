@@ -176,6 +176,13 @@ export function StatementImportDialog({
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
+      setSelectedBatchId(null);
+      setDetailPage(1);
+      setSelectedFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setNameDrafts({});
       setUploadError(null);
       setActionError(null);
       setStaleNotice(null);
