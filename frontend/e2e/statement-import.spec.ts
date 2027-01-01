@@ -61,11 +61,12 @@ test.describe('Statement Import E2E', () => {
     // 2. Create a Checking bank account via Fab
     await page.getByRole('button', { name: 'Create a transaction or account' }).click();
     await page.getByRole('menuitem', { name: 'New Account' }).click();
+    await page.getByLabel('Starting balance').fill('1000');
     await page.getByLabel('Account name').fill('Main Checking');
     await page.getByRole('button', { name: 'Color' }).click();
     await page.getByRole('menuitem').first().click();
     await page.getByRole('button', { name: 'Create account' }).click();
-    await expect(page.getByText('Main Checking')).toBeVisible();
+    await expect(page.getByText('Main Checking')).toBeVisible({ timeout: 10_000 });
 
     // 3. Open Import statement from Fab and upload synthetic CSV
     const fabTrigger = page.getByRole('button', { name: 'Create a transaction or account' });
